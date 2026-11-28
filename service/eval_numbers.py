@@ -223,7 +223,8 @@ ASK = """Answer one question about my work from the layer's tools. Use only the 
 End your reply with one line exactly like this, and nothing after it:
 ANSWER: <the number>
 Write the number as plain digits, with a decimal point if needed: no thousands separator, no unit, no hours and
-minutes (say 1065, not 1,065 or 17 h 45 min). If the layer has nothing, the number is 0.
+minutes (say 1065, not 1,065 or 17 h 45 min). If the layer shows there was none, the number is 0. If you
+couldn't find the figure, write ANSWER: none instead of guessing.
 
 Question: {question}"""
 REPLY_CHARS = 4000  # what's kept of each reply, to read a wrong answer
@@ -269,7 +270,7 @@ def run_claude(snapshot_path, questions, claude, model=None, each=None):
             reply = str(result.get("result") or "")
             got, cost = number_in(reply), result.get("total_cost_usd")
             if got is None and not result.get("is_error"):
-                error = "no ANSWER line"
+                error = "couldn't tell" if re.search(r"(?im)^\W*ANSWER\W*:\W*none\W*$", reply) else "no ANSWER line"
             if result.get("is_error"):
                 error = str(result.get("subtype"))
         except (subprocess.TimeoutExpired, ValueError, IndexError, OSError) as e:
@@ -296,8 +297,11 @@ def summarise(results):
         k["questions"] += 1
         k["right"] += r["ok"]
     right = sum(r["ok"] for r in results)
-    return {"questions": len(results), "right": right, "share": round(right / len(results), 3) if results else None,
-            "by_kind": by_kind}
+    # Saying "couldn't tell" isn't right, but it isn't a wrong number either: a guess passed off as fact is worse.
+    abstained = sum(r.get("error") == "couldn't tell" for r in results)
+    return {"questions": len(results), "right": right, "couldnt_tell": abstained,
+            "wrong": len(results) - right - abstained,
+            "share": round(right / len(results), 3) if results else None, "by_kind": by_kind}
 
 
 def save(level, source, results, extra=None):

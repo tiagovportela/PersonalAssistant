@@ -173,7 +173,8 @@ def numbers_command(args):
         s = eval_numbers.summarise(answered)
         cost = sum(r["cost_usd"] or 0 for r in answered)
         eval_numbers.save("claude", source, answered, {"model": model})
-        print(f"Claude: {s['right']} of {s['questions']} right" + (f", ${cost:.2f}" if cost else "") + ".")
+        print(f"Claude: {s['right']} of {s['questions']} right, {s['wrong']} wrong, {s['couldnt_tell']} couldn't tell"
+              + (f", ${cost:.2f}" if cost else "") + ".")
     print(f"Saved: {path.parent}")
     return 0 if summary["right"] == summary["questions"] else 1
 

@@ -176,6 +176,16 @@ def main():
     check("a confidential project is not found, and isn't listed among the known ones",
           hidden["found"] is False and "secret" not in hidden["gaps"][0] .split("Known projects:")[1])
 
+    day_text = layer.call_tool("get_day", {"day": D1})["content"][0]["text"]
+    order = [day_text.find(k) for k in ('"summary_by_project"', '"due"', '"events_by_project"')]
+    check("get_day puts its totals and what's due before the event lists, as compact JSON",
+          -1 not in order and order == sorted(order) and "\n  " not in day_text
+          and '"alpha":{"commits":1,"sessions":1}' in day_text.split('"events_by_project"')[0])
+    week_text = layer.call_tool("get_week", {"week_of": D1})["content"][0]["text"]
+    check("get_week puts each project's totals first, with active days as a count",
+          week_text.find('"summary_by_project"') < week_text.find('"by_project"')
+          and '"active_days":' in week_text.split('"by_project"')[0])
+
     # search
     why = call("search", {"query": "redis"})
     commits = [r for r in why["results"] if r["item_type"] == "event"]
@@ -269,6 +279,9 @@ def main():
     check("a cut list keeps its full length in full_counts, by path, and the gap says to count from it",
           cut["full_counts"]["events_by_project.alpha.commits"] == 200
           and len(cut["events_by_project"]["alpha"]["commits"]) < 200 and "full_counts" in cut["gaps"][-1])
+    big_day = {"day": "x", "events_by_project": {"alpha": {"commits": [{"title": "c" * 300} for _ in range(300)]}}}
+    check("the size limit is measured on the text Claude gets, envelope included",
+          len(handlers.as_data(handlers.fit(big_day))) <= handlers.MAX_CHARS)
     check("commitments due are kept whole while commits and pages can still be cut",
           len(cut["due"]) == 10 and "due" not in cut["full_counts"])
     db.close()
