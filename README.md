@@ -49,6 +49,9 @@ A folder allowlists every Git repository in it, up to 4 levels down. It skips hi
 | `pwi cleanup` | Applies retention now. It also runs by itself once a day. |
 | `pwi open [SECTION]` | Opens the frontend in your browser, e.g. `pwi open confidential`. |
 | `pwi eval label [DAY]`, `pwi eval report` | The 5-day evaluation, below. |
+| `pwi eval numbers [--claude N]` | Checks the numbers the tools give (commits, sessions, active minutes, pages, focus minutes, active days, commitments due, and days with nothing) against SQL written apart from them. It also runs by itself every night as a canary, and `pwi eod status` says when it found a wrong number. `--claude N` also asks Claude N of the questions over a frozen copy, with the read tools only; each is a Claude run. |
+| `pwi eval claims [--count N]` | Shows claims one at a time with their evidence but not their label, and records whether the evidence supports each one. These blind labels are what a checker or grader is measured against; about 100 are needed. |
+| `pwi eval snapshot` | A frozen copy of the store for tests, owner-only, kept 14 days. Any delete in the frontend removes every copy. |
 | `pwi google connect FILE`, `status`, `disconnect` | The layer's own read-only Google sign-in, for Google Chat. |
 | `pwi eod setup --vault PATH` | Turns on the end-of-day agent: the Obsidian vault, and `--folder` (Work), `--at` (19:30) and `--days` (Mon..Fri). Writes and starts its timers, and the wiki's compile run that follows each run. |
 | `pwi eod model [ID]` | Shows or pins the model every unattended run uses (the end-of-day agent, its rewrite and the wiki's compile run). Without a pin they use Claude Code's default, which can change by itself. `default` removes the pin. |

@@ -17,6 +17,9 @@ frontend exists. install.py puts a `pwi` launcher in ~/.local/bin.
     pwi open [SECTION]     open the frontend in the browser, e.g. pwi open claims
     pwi eval label [DAY]   write down what really happened on a workday (default: today)
     pwi eval report        compare your labelled days with what the layer found
+    pwi eval snapshot      make a frozen copy of the store for tests (kept 14 days; a delete removes them all)
+    pwi eval numbers       check the tools' numbers against SQL; --claude N asks Claude N of the questions too
+    pwi eval claims        label claims blind: does the evidence support each one? (--count N, default 20)
     pwi app-usage on       record which apps and windows I use, and active vs idle time
                            (--mode titles, apps or time); installs the reviewed GNOME extension
     pwi app-usage off      stop, and remove the extension
@@ -54,6 +57,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
 
 import argparse  # noqa: E402
+from contextlib import closing  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
 import os  # noqa: E402
@@ -62,7 +66,6 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 from datetime import date  # noqa: E402
 import webbrowser  # noqa: E402
-from contextlib import closing  # noqa: E402
 
 import app_usage  # noqa: E402
 import chat_app  # noqa: E402
@@ -74,6 +77,8 @@ import search_log  # noqa: E402
 import wiki_compile  # noqa: E402
 import wiki_site  # noqa: E402
 import evaluation  # noqa: E402
+import eval_claims  # noqa: E402
+import eval_numbers  # noqa: E402
 import gnome_extension  # noqa: E402
 import google_signin as google  # noqa: E402
 import paths  # noqa: E402
@@ -125,6 +130,79 @@ def label_day(db, day):
         return subprocess.call([*shlex.split(editor), str(path)])
     if shutil.which("xdg-open"):
         subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return 0
+
+
+def numbers_command(args):
+    source = "live"
+    store_path = paths.STORE_PATH
+    if args.claude:
+        store_path = eval_numbers.latest_snapshot() or eval_numbers.snapshot()
+        source = store_path.name
+    with closing(store.connect(store_path)) as db:
+        questions = eval_numbers.make(db, days=args.days)
+    if not questions:
+        print(f"No activity in the last {args.days} days to ask about.")
+        return 1
+    results = eval_numbers.run_tools(store_path, questions)
+    summary = eval_numbers.summarise(results)
+    before = eval_numbers.previous("tools")
+    path = eval_numbers.save("tools", source, results)
+    print(f"Tools: {summary['right']} of {summary['questions']} numbers match the SQL"
+          + (f" (last run: {before['summary']['right']} of {before['summary']['questions']})" if before else "") + ".")
+    for kind, k in sorted(summary["by_kind"].items()):
+        print(f"  {kind:<15} {k['right']:>3} of {k['questions']}")
+    for r in [r for r in results if not r["ok"]][:10]:
+        print(f"  wrong: {r['id']}: the tool says {r['got']}, the SQL {r['answer']}")
+    if args.claude:
+        settings = eod.settings_or_none()
+        claude = eod.find_claude(settings["claude"] if settings else None)
+        picked = eval_numbers.sample(questions, args.claude)
+        model = args.model or (settings["model"] if settings else None)
+        print(f"Asking Claude {len(picked)} questions over {store_path.name}" + (f", with {model}" if model else "")
+              + ". Each is a Claude run.", flush=True)
+        answered = eval_numbers.run_claude(store_path, picked, claude, model,
+                                           each=lambda r: print(f"  {'ok  ' if r['ok'] else 'WRONG'} {r['id']}: "
+                                                                f"{r['got']} (SQL {r['answer']})" + (f" [{r['error']}]" if r.get('error') else ""),
+                                                                flush=True))
+        s = eval_numbers.summarise(answered)
+        cost = sum(r["cost_usd"] or 0 for r in answered)
+        eval_numbers.save("claude", source, answered, {"model": model})
+        print(f"Claude: {s['right']} of {s['questions']} right" + (f", ${cost:.2f}" if cost else "") + ".")
+    print(f"Saved: {path.parent}")
+    return 0 if summary["right"] == summary["questions"] else 1
+
+
+def claims_command(db, args):
+    totals = eval_claims.counted(db)
+    if args.count == 0:
+        print("Blind labels: " + (", ".join(f"{n} {a.replace('_', ' ')}" for a, n in sorted(totals.items())) or "none yet") + ".")
+        return 0
+    picked = eval_claims.to_label(db, args.count)
+    if not picked:
+        print("Every open claim has your label. New ones come with each end-of-day run.")
+        return 0
+    print(f"{len(picked)} claims. For each: does its evidence support it? You don't see Claude's label or your earlier "
+          "answer, on purpose.\n  s supported   p partly   n not supported   u can't tell   Enter skip   q stop\n")
+    done = 0
+    for n, claim in enumerate(picked, 1):
+        print(f"--- {n} of {len(picked)} ---")
+        print(eval_claims.show(db, claim))
+        while True:
+            try:
+                answer = input("\n[s/p/n/u, Enter skip, q stop] > ").strip().lower()
+            except EOFError:
+                answer = "q"
+            if answer in eval_claims.ANSWERS or answer in ("", "q"):
+                break
+        if answer == "q":
+            break
+        if answer:
+            eval_claims.save(claim["id"], claim["version"], eval_claims.ANSWERS[answer])
+            done += 1
+        print()
+    totals = eval_claims.counted(db)
+    print(f"Saved {done}. In all: {sum(totals.values())} blind labels (about 100 are needed to check a grader).")
     return 0
 
 
@@ -351,6 +429,10 @@ def eod_command(db, args):
                 print(f"  Last Chat app error: {s['chat_app_error']}")
             for r in s["runs"]:
                 print(f"  {r['day']} {r['kind']:<6} {r['status']:<7} {r['started_at']}  {r['detail'] or ''}" + run_cost(r))
+            canary = eval_numbers.last_canary()
+            if canary and canary["wrong"]:
+                print(f"Numbers canary ({canary['at']}): {canary['summary']['right']} of {canary['summary']['questions']} "
+                      "right. Run pwi eval numbers to see which.")
             if s["held"]:
                 print(f"Notes held back by the notes check ({len(s['held'])}), in {notes_check.HELD}/ in the notes folder:")
                 for day, name, why in s["held"]:
@@ -429,6 +511,14 @@ def main():
     evaluate = commands.add_parser("eval", help="the 5-day evaluation").add_subparsers(dest="step", required=True)
     evaluate.add_parser("label", help="write down what really happened on a workday").add_argument(
         "day", nargs="?", default=date.today().isoformat(), help="YYYY-MM-DD, default today")
+    evaluate.add_parser("snapshot", help="make a frozen copy of the store for tests")
+    numbers = evaluate.add_parser("numbers", help="check the tools' numbers against SQL written apart from them")
+    numbers.add_argument("--days", type=int, default=30, help="ask about the last N days (default 30)")
+    numbers.add_argument("--claude", type=int, metavar="N", default=0,
+                         help="also ask Claude N of the questions, over the latest frozen copy (each is a Claude run)")
+    numbers.add_argument("--model", help="the model for --claude (default: the one pinned with pwi eod model)")
+    labelling = evaluate.add_parser("claims", help="label claims blind: does the evidence support each one?")
+    labelling.add_argument("--count", type=int, default=20, help="how many to show (default 20); 0 shows the totals")
     reporting = evaluate.add_parser("report", help="compare your labelled days with what the layer found")
     reporting.add_argument("--from", dest="start", metavar="DAY", help="first day, YYYY-MM-DD")
     reporting.add_argument("--to", dest="end", metavar="DAY", help="last day, YYYY-MM-DD")
@@ -553,6 +643,14 @@ def main():
                 print_runs(collect.run(paths.STORE_PATH, "manual"))
             elif args.command == "eval" and args.step == "label":
                 return label_day(db, args.day)
+            elif args.command == "eval" and args.step == "snapshot":
+                path = eval_numbers.snapshot()
+                print(f"Frozen copy: {path}. Kept {eval_numbers.SNAPSHOT_DAYS} days; any delete in the frontend removes "
+                      "every copy, so nothing deleted outlives it here.")
+            elif args.command == "eval" and args.step == "numbers":
+                return numbers_command(args)
+            elif args.command == "eval" and args.step == "claims":
+                return claims_command(db, args)
             elif args.command == "eval":
                 return report_days(args.start, args.end)
             elif args.command == "cleanup":

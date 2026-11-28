@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -70,6 +71,15 @@ def settings(db):
             "at": store.setting(db, "eod.at", "19:30"), "days": store.setting(db, "eod.days", "Mon..Fri"),
             "claude": store.setting(db, "eod.claude"), "model": store.setting(db, "eod.model"),
             "overrides": json.loads(store.setting(db, "eod.overrides", '{"allow": [], "block": []}'))}
+
+
+def settings_or_none():
+    """The agent's settings, or None if the store can't be opened (the evaluation works without them)."""
+    try:
+        with closing(store.connect(paths.STORE_PATH)) as db:
+            return settings(db)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def weekdays(spec):

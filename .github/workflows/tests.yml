@@ -1,0 +1,43 @@
+# The layer's tests, on every push and pull request. Standard library only, like the layer, and no
+# third-party actions: the code is fetched with git and the runner's own Python. No work data is here;
+# the evaluation's test sets stay on the laptop.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch the commit
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Python and Git
+        run: python3 --version && git --version && sqlite3 --version || true
+      - name: Run every test file
+        env:
+          PWI_NO_CANARY: "1"
+          # The tests make throwaway repositories with an empty Git config, so commits need a name and an email.
+          # EMAIL is only git's fallback: a test that sets user.email in its repository still wins, as on my laptop.
+          GIT_AUTHOR_NAME: tests
+          GIT_COMMITTER_NAME: tests
+          EMAIL: tests@example.com
+        run: |
+          failed=0
+          for t in schema/test_schema.py contracts/test_*.py service/test_*.py test_install.py; do
+            echo "::group::$t"
+            if ! timeout 600 python3 -I "$t"; then
+              echo "::error file=$t::$t failed"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
