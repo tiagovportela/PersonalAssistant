@@ -78,6 +78,9 @@ def main():
           and fails("[x](javascript:alert(1))") == ["a javascript: link"]
           and fails("see file:///etc/passwd") == ["a file: link"]
           and any("over 500" in p for p in fails("[x](https://github.com/a?" + "d" * 600 + ")")))
+    check("a malformed address in a note or a saved alias fails the note, and never breaks the check",
+          fails("[x](https://[broken/)") == ["a malformed address"]
+          and notes_check.host_of("label:work [x]") is None and notes_check.host_of("https://GitHub.com/a") == "github.com")
     check("what's inside a code block or inline code isn't checked",
           fails("```\n![x](https://evil.example/a.png)\n```\nand `<img src=x>`") == [])
     folder = TMP / "notes"
@@ -93,6 +96,14 @@ def main():
           list(failing) == ["Daily/d1/bad.md"] and (folder / ".pwi-held" / "d1" / "Daily" / "d1" / "bad.md").exists()
           and not (folder / "Daily" / "d1" / "bad.md").exists() and old.exists()
           and [(d, n) for d, n, _ in notes_check.held(folder)] == [("d1", "Daily/d1/bad.md")])
+    class Broken:
+        def execute(self, *args):
+            raise RuntimeError("the store is locked")
+    (folder / "Daily" / "d2").mkdir(parents=True)
+    (folder / "Daily" / "d2" / "fine.md").write_text("fine")
+    said = notes_check.check_and_hold(Broken(), folder, "d2", since=time.time() - 60)
+    check("if the check itself breaks, it says so and holds the notes the run wrote, unchecked",
+          "notes check failed" in said and (folder / ".pwi-held" / "d2" / "Daily" / "d2" / "fine.md").exists())
     check("held notes aren't checked again", notes_check.check(folder, known) == {"Daily/d1/old-bad.md": failing["Daily/d1/bad.md"]})
 
     # a store with a few things to find

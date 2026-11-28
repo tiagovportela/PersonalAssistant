@@ -39,13 +39,22 @@ BARE = re.compile(r"(?<![\w(<\[])((?:https?|ftp|file|data|javascript):[^\s)>\]]+
 HTML_LINK = re.compile(r"""href\s*=\s*["']?\s*([a-z][a-z0-9+.-]*:[^"'\s>]*)""", re.I)
 
 
+def host_of(url):
+    """The lower-case host of an address, or None; never raises on a malformed one (a Gmail search, a bracket)."""
+    try:
+        host = urllib.parse.urlsplit(url if "//" in url else "//" + url).hostname
+    except ValueError:
+        return None
+    return host.lower() if host else None
+
+
 def hosts(db):
     """The hosts a note may link to: the connectors', and those of every reference and alias in the store."""
     known = set(KNOWN_HOSTS)
     for (url,) in db.execute("SELECT url FROM artifacts WHERE url IS NOT NULL UNION SELECT value FROM project_aliases"):
-        host = urllib.parse.urlsplit(url if "//" in url else "//" + url).hostname if url else None
+        host = host_of(url) if url else None
         if host and "." in host:
-            known.add(host.lower())
+            known.add(host)
     return known
 
 
@@ -58,24 +67,32 @@ def problems(text, known):
     if LOADING_TAG.search(text) or LOADING_ATTRIBUTE.search(text):
         found.append("HTML that loads or runs something")
     for url in dict.fromkeys(LINK.findall(text) + BARE.findall(text) + HTML_LINK.findall(text)):
-        parts = urllib.parse.urlsplit(url)
-        scheme = parts.scheme.lower()
+        scheme = url.split(":", 1)[0].lower()
         if scheme == "obsidian":
             continue
+        host = host_of(url)
         if scheme not in ("http", "https"):
             found.append(f"a {scheme}: link")
+        elif host is None:
+            found.append("a malformed address")
         elif len(url) > MAX_URL:
-            found.append(f"an address over {MAX_URL} characters, to {parts.hostname}")
-        elif (parts.hostname or "").lower() not in known:
-            found.append(f"a link to {parts.hostname}, which isn't a connector's or in any saved reference")
+            found.append(f"an address over {MAX_URL} characters, to {host}")
+        elif host not in known:
+            found.append(f"a link to {host}, which isn't a connector's or in any saved reference")
     return list(dict.fromkeys(found))
 
 
 def written_since(folder, since):
     """The Markdown notes in the folder changed at or after a Unix time, held ones left out."""
     folder = Path(folder)
-    return [p for p in sorted(folder.rglob("*.md"))
-            if HELD not in p.relative_to(folder).parts and p.stat().st_mtime >= since - 1]
+    found = []
+    for p in sorted(folder.rglob("*.md")):
+        try:
+            if HELD not in p.relative_to(folder).parts and p.is_file() and p.stat().st_mtime >= since - 1:
+                found.append(p)
+        except OSError:  # a broken link, or a note moved away while we look
+            continue
+    return found
 
 
 def check(folder, known, since=0, only=None):
@@ -116,8 +133,21 @@ def held(folder):
 
 
 def check_and_hold(db, folder, day, since=0, only=None):
-    """Checks the notes a run wrote and holds the failing ones. Returns a line for the run's record, or ''."""
-    failing = check(folder, hosts(db), since, only)
+    """Checks the notes a run wrote and holds the failing ones. Returns a line for the run's record, or ''.
+    It never raises, so a run is always recorded as finished. If the check itself breaks, it fails closed:
+    every note the run wrote is held, since none of them was checked."""
+    try:
+        failing = check(folder, hosts(db), since, only)
+    except Exception as e:  # noqa: BLE001
+        try:
+            unchecked = {str(p.relative_to(folder)): [f"the notes check failed ({type(e).__name__}), so it wasn't checked"]
+                         for p in written_since(only or folder, since)}
+            if unchecked:
+                hold(folder, day, unchecked)
+            return (f"the notes check failed ({type(e).__name__}: {e}); {len(unchecked)} unchecked notes held in "
+                    f"{HELD}/{day}")[:400]
+        except Exception as again:  # noqa: BLE001
+            return f"the notes check failed and its notes couldn't be held ({type(again).__name__}): check them by hand"[:400]
     if not failing:
         return ""
     hold(folder, day, failing)
