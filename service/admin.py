@@ -441,11 +441,16 @@ def delete(db, items, decisions):
                 counts["events"] += db.execute("SELECT COUNT(*) FROM events WHERE source_id = ?", (int(item["id"]),)).fetchone()[0]
                 counts["sources"] += db.execute("DELETE FROM sources WHERE id = ?", (int(item["id"]),)).rowcount
         db.execute("DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)")
+        # Frozen copies for the evaluation would keep what I just deleted: they go too, and are made again.
+        import eval_numbers
+        snapshots = eval_numbers.expire_snapshots(all_of_them=True)
         for kind, count in counts.items():
             if count and kind != "retracted":
                 audit(db, "delete", kind.rstrip("s"), count=count)
         if counts["retracted"]:
             audit(db, "set_status", "claim", count=counts["retracted"])
+        if snapshots:
+            audit(db, "delete", "eval_snapshot", count=snapshots)
         return counts
 
     return transaction(db, work)

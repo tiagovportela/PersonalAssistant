@@ -26,6 +26,7 @@ from contextlib import closing  # noqa: E402
 import app_usage  # noqa: E402
 import collect  # noqa: E402
 import eod  # noqa: E402
+import eval_numbers  # noqa: E402
 import idle  # noqa: E402
 import paths  # noqa: E402
 import retention  # noqa: E402
@@ -66,6 +67,13 @@ async def scheduler():
                 await asyncio.to_thread(retention.run, paths.STORE_PATH)
         except Exception:
             log.exception("retention failed")
+        try:  # the Numbers set's canary, once a day: the tools against SQL written apart from them
+            if eval_numbers.env_ok() and eval_numbers.canary_due():
+                summary, wrong = await asyncio.to_thread(eval_numbers.canary, paths.STORE_PATH)
+                (log.warning if wrong else log.info)("numbers canary: %d of %d right%s", summary["right"],
+                                                     summary["questions"], f"; wrong: {', '.join(w['id'] for w in wrong[:5])}" if wrong else "")
+        except Exception:
+            log.exception("numbers canary failed")
         try:  # the wiki's static site, within a minute of any change it shows
             if await asyncio.to_thread(wiki_site.rebuild_store, paths.STORE_PATH):
                 log.info("wiki site rebuilt")

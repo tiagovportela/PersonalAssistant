@@ -165,6 +165,7 @@ class Layer:
         self.store_path = store_path
         self.commit = commit
         self.log_searches = True  # the evaluation's own calls turn this off
+        self.collect = True  # off over a frozen copy of the store: nothing may be collected into it
         self._refresh = None
         self._refresh_lock = threading.Lock()
 
@@ -209,7 +210,7 @@ class Layer:
             # Hidden text never gets saved: it's taken out of what Claude sends before any check or write.
             args = clean(args, hidden)
         if name in READS:
-            refreshed = self.refresh_if_stale() if name in REFRESHING else False
+            refreshed = self.refresh_if_stale() if name in REFRESHING and self.collect else False
             with closing(store.connect(self.store_path)) as db:
                 result = READS[name](db, args)
                 result["coverage"] = coverage(db, refreshed)
