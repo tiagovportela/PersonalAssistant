@@ -180,6 +180,10 @@ def main():
           and eval_numbers.number_in("About 1,065 minutes, 17 h 45 min") is None
           and eval_numbers.number_in("ANSWER: 0\nwait, more\nANSWER: 4.3") == 4.3
           and eval_numbers.number_in("**ANSWER: 12**") == 12.0)
+    check("couldn't tell is counted apart from a wrong number",
+          eval_numbers.summarise([{"kind": "k", "ok": True}, {"kind": "k", "ok": False, "error": "couldn't tell"},
+                                  {"kind": "k", "ok": False}]) | {"by_kind": None}
+          == {"questions": 3, "right": 1, "couldnt_tell": 1, "wrong": 1, "share": 0.333, "by_kind": None})
     os.environ["FAKE_WRONG"] = "1"
     check("a wrong answer from Claude is counted wrong",
           [r["ok"] for r in eval_numbers.run_claude(copy, ask[:1], str(claude))] == [False])

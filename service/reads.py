@@ -297,6 +297,12 @@ def lookups_for(alias, branch):
     }[kind]}] if kind in ALIAS_CONNECTOR else []
 
 
+def first(result, keys):
+    """The same result with these keys first, in this order: totals and what I owe come before the long lists, so
+    they're read even when the end of a result isn't."""
+    return {**{k: result[k] for k in keys if k in result}, **{k: v for k, v in result.items() if k not in keys}}
+
+
 def get_day(db, args):
     day = args["day"]
     groups = {}
@@ -322,6 +328,10 @@ def get_day(db, args):
     activity = {"computer_time": computer_time(db, day, day), "browsing": browsing(db, day, day)}
     result.update({k: v for k, v in activity.items() if v})
     result["found"] = bool(groups or result["claims"] or result["due"] or result["session_notes"] or any(activity.values()))
+    result["summary_by_project"] = {p: {k: len(g[k]) for k in ("commits", "merges", "pushes", "sessions") if g.get(k)}
+                                    for p, g in groups.items()}
+    result = first(result, ("day", "found", "summary_by_project", "computer_time", "due", "claims", "unconfirmed_count",
+                            "session_notes", "browsing"))
     if not groups:
         result["gaps"] = (day_gaps(db, day) if not any(activity.values())
                           else [f"No commits or Claude Code sessions recorded on {day}; only computer time or browsing."])
@@ -402,6 +412,10 @@ def get_week(db, args):
         result["possible_contradictions"] = conflicts
         result["possible_contradictions_count"] = conflict_count
     result["found"] = bool(by_project or aging)
+    result["summary_by_project"] = {p: {**{k: v for k, v in e.items() if isinstance(v, (int, float)) and v},
+                                        "active_days": len(e["active_days"])} for p, e in by_project.items()}
+    result = first(result, ("week", "found", "summary_by_project", "computer_time_by_day", "aging", "milestones",
+                            "unconfirmed_count", "browsing", "possible_contradictions", "possible_contradictions_count"))
     if not by_project:
         result["gaps"] = [f"No local activity recorded from {span[0]} to {span[1]}."] + day_gaps(db, span[0])[2:]
     add_online(db, result, *span)
