@@ -50,7 +50,8 @@ def snapshot(store_path=None):
     folder = snapshots_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder.chmod(0o700)
-    target = folder / f"store-{time.strftime('%Y%m%dT%H%M%S')}.db"
+    stamp = time.time_ns()  # to the nanosecond, so two copies in one second never share a name
+    target = folder / f"store-{time.strftime('%Y%m%dT%H%M%S', time.localtime(stamp / 1e9))}-{stamp % 10**9:09d}.db"
     with closing(store.connect(store_path or paths.STORE_PATH)) as db, closing(sqlite3.connect(target)) as copy:
         db.backup(copy)
     target.chmod(0o600)
@@ -165,10 +166,14 @@ def make(db, days=30, today=None, seed=7):
 # Answering -----------------------------------------------------------------------------------------------------
 
 def read_path(result, path):
-    """The number at a path in a tool's result; '#len' counts a list. A missing branch is 0: the tool found nothing."""
+    """The number at a path in a tool's result; '#len' counts a list, from `full_counts` when the layer cut it to fit.
+    A missing branch is 0: the tool found nothing."""
     node = result
-    for step in path:
+    for n, step in enumerate(path):
         if step == "#len":
+            full = (result.get("full_counts") or {}).get(".".join(path[:n]))
+            if full is not None:
+                return full
             return len(node) if isinstance(node, list) else 0
         if not isinstance(node, dict) or step not in node:
             return 0
@@ -291,7 +296,8 @@ def save(level, source, results, extra=None):
         commit = None
     report = {"at": store.now(), "level": level, "store": source, "code": commit, "summary": summarise(results),
               "results": results, **(extra or {})}
-    path = folder / f"{time.strftime('%Y%m%dT%H%M%S')}-{level}.json"
+    stamp = time.time_ns()
+    path = folder / f"{time.strftime('%Y%m%dT%H%M%S', time.localtime(stamp / 1e9))}-{stamp % 10**9:09d}-{level}.json"
     path.write_text(json.dumps(report, indent=1))
     path.chmod(0o600)
     if level == "tools" and source == "live":

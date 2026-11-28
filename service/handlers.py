@@ -135,28 +135,42 @@ def coverage(db, refreshed_now):
     return result
 
 
+# Lists of what I owe and decided are cut last: a busy day's commits and pages go first.
+KEEP_LONGEST = {"due", "claims", "commitments", "blockers", "decisions", "aging"}
+
+
 def fit(result):
-    """Trims the longest lists until the result fits in MAX_CHARS, and says so."""
-    def longest(node):
+    """Trims the longest lists until the result fits in MAX_CHARS, and says so. Each list it cuts keeps its full
+    length in `full_counts`, by path (e.g. events_by_project.alpha.commits), so a count read from a cut list is
+    never taken for the real one. Lists of commitments, claims and blockers are cut only when nothing else is left."""
+    def longest(node, path, protected):
         best = None
-        if isinstance(node, list) and len(node) > 1:
-            best = node
-        children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
-        for child in children:
-            candidate = longest(child)
-            if candidate is not None and (best is None or len(json.dumps(candidate)) > len(json.dumps(best))):
+        if isinstance(node, list) and len(node) > 1 and (protected or path[-1:] and path[-1] not in KEEP_LONGEST):
+            best = (path, node)
+        children = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else []
+        for key, child in children:
+            if key in ("full_counts", "gaps"):
+                continue
+            candidate = longest(child, path + [str(key)], protected)
+            if candidate and (best is None or len(json.dumps(candidate[1])) > len(json.dumps(best[1]))):
                 best = candidate
         return best
 
+    counts = {}
     while len(json.dumps(result, ensure_ascii=False)) > MAX_CHARS:
-        victim = longest(result)
-        if victim is None:
+        found = longest(result, [], False) or longest(result, [], True)
+        if found is None:
             break
+        path, victim = found
+        counts.setdefault(".".join(path), len(victim))
         del victim[max(1, len(victim) * 3 // 4):]
         result["truncated"] = True
+        result["full_counts"] = counts
     if result.get("truncated"):
-        result.setdefault("gaps", []).append("Some items were left out to fit. Narrow it down: search with a "
-                                              "project, since and until, or ask about one project or day.")
+        result.setdefault("gaps", []).append(
+            "Some items were left out to fit. `full_counts` gives the full length of each list that was cut: count "
+            "from it, never from the list. Narrow it down for the items themselves: search with a project, since and "
+            "until, or ask about one project or day.")
     return result
 
 
