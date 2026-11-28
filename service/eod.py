@@ -20,6 +20,7 @@ so it has the connectors I set up there; an API key in the environment is remove
 since Claude Code doesn't load connectors with one.
 """
 
+import hashlib
 import json
 import os
 import queue
@@ -28,11 +29,13 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import chat_app
 import collect
+import notes_check
 import paths
 import review
 import store
@@ -53,7 +56,10 @@ DAYS = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
 
 
 class EodError(Exception):
-    """Something to tell me in plain words: not set up, Claude Code missing, a run that failed."""
+    """Something to tell me in plain words: not set up, Claude Code missing, a run that failed.
+    A run that failed also says how it ended, and carries Claude Code's result when there was one."""
+    ended = None
+    result = None
 
 
 # Settings -------------------------------------------------------------------------------
@@ -61,7 +67,7 @@ class EodError(Exception):
 def settings(db):
     return {"vault": store.setting(db, "eod.vault"), "folder": store.setting(db, "eod.folder", "Work"),
             "at": store.setting(db, "eod.at", "19:30"), "days": store.setting(db, "eod.days", "Mon..Fri"),
-            "claude": store.setting(db, "eod.claude"),
+            "claude": store.setting(db, "eod.claude"), "model": store.setting(db, "eod.model"),
             "overrides": json.loads(store.setting(db, "eod.overrides", '{"allow": [], "block": []}'))}
 
 
@@ -92,7 +98,7 @@ def find_claude(given=None):
     return str(Path(found).absolute())  # not resolved: an npm install's link sits next to the node it needs
 
 
-def setup(db, vault, folder="Work", at="19:30", days="Mon..Fri", claude=None, systemd=True):
+def setup(db, vault, folder="Work", at="19:30", days="Mon..Fri", claude=None, systemd=True, model=None):
     vault = Path(vault).expanduser().resolve()
     if not vault.is_dir():
         raise EodError(f"{vault} isn't a folder.")
@@ -107,6 +113,8 @@ def setup(db, vault, folder="Work", at="19:30", days="Mon..Fri", claude=None, sy
     for key, value in (("eod.vault", str(vault)), ("eod.folder", folder), ("eod.at", at), ("eod.days", days),
                        ("eod.claude", claude)):
         store.set_setting(db, key, value)
+    if model is not None:  # '' goes back to Claude Code's default
+        set_model(db, model)
     db.execute("INSERT INTO audit_log (at, actor, action, item_type, item_id) VALUES (?, 'me', 'settings', 'eod', NULL)",
                (store.now(),))
     write_units(at, days, claude)
@@ -116,7 +124,19 @@ def setup(db, vault, folder="Work", at="19:30", days="Mon..Fri", claude=None, sy
         if done.returncode != 0:
             raise EodError(f"systemctl couldn't start the timers: {done.stderr.strip()}")
     return {"vault": str(vault), "notes": str(vault / folder), "at": at, "days": days, "claude": claude,
-            "is_vault": (vault / ".obsidian").is_dir()}
+            "is_vault": (vault / ".obsidian").is_dir(), "model": store.setting(db, "eod.model")}
+
+
+def set_model(db, model):
+    """Pins the model every unattended run uses (the end-of-day agent, its finish run and the wiki's compile
+    run), so a model change is my decision and not Claude Code's default moving. '' removes the pin."""
+    model = (model or "").strip()
+    if model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}", model):
+        raise EodError("A model is its id or alias, e.g. the id `claude --model` takes.")
+    store.set_setting(db, "eod.model", model or None)
+    db.execute("INSERT INTO audit_log (at, actor, action, item_type, item_id) VALUES (?, 'me', 'settings', 'eod', 'model')",
+               (store.now(),))
+    return model or None
 
 
 def cli_path():
@@ -252,7 +272,9 @@ def check(db, allow=(), block=()):
     allowed, blocked = classify([n for n in names if n], overrides)
     servers = [{"name": m.get("name"), "status": m.get("status")} for m in init.get("mcp_servers") or []]
     store.set_setting(db, "eod.tools", json.dumps({"checked_at": store.now(), "allowed": allowed, "blocked": blocked,
-                                                    "servers": servers}))
+                                                    "servers": servers,
+                                                    "claude_version": init.get("claude_code_version") or init.get("version"),
+                                                    "default_model": init.get("model")}))
     return {"allowed": allowed, "blocked": blocked, "servers": servers,
             "pwi_connected": any(m["name"] == "pwi" and m["status"] == "connected" for m in servers)}
 
@@ -282,6 +304,7 @@ def hook_settings(overrides):
 def claude_argv(s, allowed, blocked, edits_in, hook=False):
     """With edits_in None, Claude may edit nothing."""
     return [s["claude"], "-p", "--output-format", "json", "--permission-mode", "dontAsk",
+            *(["--model", s["model"]] if s.get("model") else []),
             "--mcp-config", str(bridge_config()),
             *(["--settings", str(hook_settings(s["overrides"]))] if hook else []),
             "--allowedTools", *allowed, *([edit_rule(edits_in)] if edits_in else []),
@@ -295,16 +318,59 @@ def ask_claude(s, prompt, allowed, blocked, cwd, edits_in, timeout, hook=False):
         done = subprocess.run(claude_argv(s, allowed, blocked, edits_in, hook), input=prompt, capture_output=True, text=True,
                               cwd=cwd, env=child_env(s["claude"]), timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise EodError(f"Claude didn't finish within {timeout // 60} minutes and was stopped.") from None
+        raise failed(f"Claude didn't finish within {timeout // 60} minutes and was stopped.", "timeout") from None
     except OSError as e:
-        raise EodError(f"Claude Code couldn't start: {e}") from None
+        raise failed(f"Claude Code couldn't start: {e}", "did not start") from None
     try:
         result = json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
-        raise EodError(f"Claude Code failed (exit {done.returncode}): {(done.stderr or done.stdout).strip()[-400:]}") from None
+        raise failed(f"Claude Code failed (exit {done.returncode}): {(done.stderr or done.stdout).strip()[-400:]}",
+                     "no result") from None
     if result.get("is_error"):
-        raise EodError(f"Claude stopped with an error: {str(result.get('result') or result.get('subtype'))[:400]}")
+        raise failed(f"Claude stopped with an error: {str(result.get('result') or result.get('subtype'))[:400]}",
+                     str(result.get("subtype") or "error"), result)
     return result
+
+
+def failed(message, ended, result=None):
+    error = EodError(message)
+    error.ended, error.result = ended, result
+    return error
+
+
+def record_run(db, kind, run_id, s, prompt, result=None, ended=None):
+    """What a run used, beside its eod_runs or wiki_runs row: the model I pinned and the ones that answered,
+    Claude Code's version, which instructions, turns, tokens, cost, the tools denied and how it ended.
+    Numbers and names only, never what Claude read or wrote."""
+    result = result if isinstance(result, dict) else {}
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    used = result.get("modelUsage") if isinstance(result.get("modelUsage"), dict) else {}
+    tools = json.loads(store.setting(db, "eod.tools", "{}"))
+    denied = sorted({d.get("tool_name") for d in result.get("permission_denials") or []
+                     if isinstance(d, dict) and d.get("tool_name")})
+    number = lambda value: value if isinstance(value, (int, float)) and not isinstance(value, bool) else None  # noqa: E731
+    whole = lambda value: int(value) if number(value) is not None else None  # noqa: E731
+    db.execute(
+        "INSERT INTO run_records (kind, run_id, recorded_at, model, models_used, claude_version, instructions, ended,"
+        " turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, denied)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (kind, run_id, store.now(), s.get("model"), json.dumps(sorted(used)), tools.get("claude_version"),
+         instructions_version(prompt), ended or str(result.get("subtype") or "success"),
+         whole(result.get("num_turns")), whole(result.get("duration_ms")), whole(usage.get("input_tokens")),
+         whole(usage.get("output_tokens")), whole(usage.get("cache_read_input_tokens")),
+         whole(usage.get("cache_creation_input_tokens")),
+         float(result["total_cost_usd"]) if number(result.get("total_cost_usd")) is not None else None,
+         json.dumps(denied)))
+
+
+def instructions_version(prompt):
+    """The installed commit and a short hash of the prompt sent, so two runs can be told apart by what they
+    were told. The day and the page are in the prompt, so the hash differs between days; the commit doesn't."""
+    try:
+        commit = json.loads((paths.APP_DIR / "version.json").read_text()).get("commit")
+    except (OSError, ValueError):
+        commit = None
+    return f"{commit or 'not installed'}:{hashlib.sha256(prompt.encode()).hexdigest()[:12]}"
 
 
 def run_detail(result):
@@ -376,6 +442,7 @@ def run(db, day=None, force=False, post=True):
     folder.mkdir(parents=True, exist_ok=True)
     run_id = begin(db, day, "run")
     detail, status, posted = "", "ok", None
+    started, prompt = time.time(), ""
     try:
         collect.run(paths.STORE_PATH, "schedule")
         tools = check(db)
@@ -387,8 +454,14 @@ def run(db, day=None, force=False, post=True):
         result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
                             hook=True)
         detail = run_detail(result)
+        record_run(db, "eod", run_id, s, prompt, result)
     except EodError as e:
         status, detail = "failed", str(e)
+        record_run(db, "eod", run_id, s, prompt, e.result, e.ended or "did not start")
+    # Whatever Claude wrote, code checks it before I open it: a note that fails is held out of Obsidian's sight.
+    held = notes_check.check_and_hold(db, folder, day, since=started)
+    if held:
+        detail += f"; {held}"
     try:  # what Claude saved before a failure is worth reviewing too
         if post and chat_app.connected():
             posted = review.post_batch(db, chat_app.App(), day)
@@ -476,13 +549,18 @@ def finish(db, day=None):
             seen, lines = answers(db, d)
             prompt = render("end_of_day_finish", day=d, weekday=date.fromisoformat(d).strftime("%A"),
                             folder=s["folder"], answers=lines or "(no answers recorded)")
+            started = time.time()
             result = ask_claude(s, prompt, ["mcp__pwi__get_day"], [], folder, daily, FINISH_TIMEOUT)
+            record_run(db, "eod_finish", run_id, s, prompt, result)
             db.executemany("UPDATE review_items SET noted = 1 WHERE id = ?", [(i,) for i in seen])
             db.execute("UPDATE review_batches SET notes_updated_at = ? WHERE day = ?", (store.now(), d))
-            end(db, run_id, "ok", run_detail(result))
-            results.append({"day": d, "status": "ok"})
+            held = notes_check.check_and_hold(db, folder, d, since=started, only=daily)
+            end(db, run_id, "ok", run_detail(result) + (f"; {held}" if held else ""))
+            results.append({"day": d, "status": "ok", **({"detail": held} if held else {})})
         except EodError as e:
-            end(db, run_id, "failed", str(e))
+            record_run(db, "eod_finish", run_id, s, prompt, e.result, e.ended or "did not start")
+            held = notes_check.check_and_hold(db, folder, d, since=started, only=daily)
+            end(db, run_id, "failed", str(e) + (f"; {held}" if held else ""))
             results.append({"day": d, "status": "failed", "detail": str(e)})
     return results
 
@@ -491,10 +569,14 @@ def status(db):
     close_interrupted(db)
     s = settings(db)
     tools = json.loads(store.setting(db, "eod.tools", "{}"))
-    runs = [dict(r) for r in db.execute("SELECT day, kind, started_at, status, detail FROM eod_runs ORDER BY id DESC LIMIT 5")]
+    runs = [dict(r) for r in db.execute(
+        "SELECT e.day, e.kind, e.started_at, e.status, e.detail, r.models_used, r.cost_usd, r.input_tokens, r.output_tokens"
+        " FROM eod_runs e LEFT JOIN run_records r ON r.run_id = e.id AND r.kind IN ('eod', 'eod_finish')"
+        " ORDER BY e.id DESC LIMIT 5")]
     waiting = db.execute("SELECT COUNT(*) FROM review_items i JOIN review_batches b ON b.id = i.batch_id"
                          " WHERE b.status = 'open' AND i.answer IS NULL").fetchone()[0]
     return {"settings": s, "timers": all((UNIT_DIR / t).exists() for t in TIMERS), "tools": tools, "runs": runs,
+            "held": notes_check.held(Path(s["vault"]) / s["folder"]) if s["vault"] else [],
             "waiting": waiting, "chat_app": chat_app.connected(), "review_space": review.review_space(db),
             "chat_app_error": store.setting(db, "chat_app.last_error"),
             "chat_app_last_event": store.setting(db, "chat_app.last_event_at")}

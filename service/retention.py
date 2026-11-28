@@ -5,9 +5,9 @@
   expired, so Claude can say a confirmed claim's evidence has expired.
 - Unconfirmed claims (proposed or disputed) not changed for `unconfirmed_claim` days.
 - Session notes I haven't confirmed, about days older than `session_note` days.
-- Audit entries and collector runs older than `audit` days.
-- Wiki versions older than `wiki_version` days, except each page's current one, and searches that
-  found nothing, older than `search_miss` days.
+- Audit entries, collector runs and the unattended runs' records older than `audit` days.
+- Wiki versions older than `wiki_version` days, except each page's current one, and the log of my
+  searches (every search, and the ones that found nothing), older than `search_miss` days.
 - Then evidence and online references nothing uses any more.
 
 Confirmed claims are kept until I delete them (confirmed_claim is NULL), and
@@ -82,6 +82,7 @@ def run(store_path, now=None):
                 # The end-of-day agent's records: its runs, and reviews whose claims are long answered or gone.
                 counts["agent_runs"] = db.execute("DELETE FROM eod_runs WHERE started_at < ?", (before,)).rowcount
                 counts["wiki_runs"] = db.execute("DELETE FROM wiki_runs WHERE started_at < ?", (before,)).rowcount
+                counts["run_records"] = db.execute("DELETE FROM run_records WHERE recorded_at < ?", (before,)).rowcount
                 counts["reviews"] = db.execute("DELETE FROM review_batches WHERE posted_at < ? AND status <> 'open'",
                                                (before,)).rowcount
             before = cutoff(db, "wiki_version", now)
@@ -92,6 +93,7 @@ def run(store_path, now=None):
             before = cutoff(db, "search_miss", now)
             if before:
                 counts["search_misses"] = db.execute("DELETE FROM search_misses WHERE at < ?", (before,)).rowcount
+                counts["searches"] = db.execute("DELETE FROM search_log WHERE at < ?", (before,)).rowcount
             counts["unused_evidence"] = db.execute(
                 "DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)").rowcount
             counts["unused_references"] = db.execute(

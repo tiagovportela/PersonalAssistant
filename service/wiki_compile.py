@@ -132,8 +132,10 @@ def compile_pages(db, pages=None, everything=False, limit=MAX_PAGES, each=None):
             status = "ok"
             detail = eod.run_detail(result) + (f"; version {before} to {after}" if after != before else "; left as it was")
             reply = str(result.get("result") or "")[:REPLY_CHARS]
+            eod.record_run(db, "wiki", run_id, settings, prompt, result)
         except eod.EodError as e:
             after, status, detail = version(db, page["id"]), "failed", str(e)
+            eod.record_run(db, "wiki", run_id, settings, prompt, e.result, e.ended or "did not start")
         db.execute("UPDATE wiki_runs SET finished_at = ?, status = ?, version_after = ?, detail = ? WHERE id = ?",
                    (store.now(), status, after, detail[:1000], run_id))
         done = {"page": page["id"], "why": why, "status": status, "version_before": before, "version_after": after,

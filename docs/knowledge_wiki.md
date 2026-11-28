@@ -207,7 +207,7 @@ Read-only. It lists, per page and section, what to fix, and Claude fixes it with
 
 - **Two new full-text tables,** with the same accent folding as today (`unicode61 remove_diacritics 2`): one row per statement, with its section's heading weighted above its text, and one row per page, for its title, key terms and summary. A diagram's title, caption and labels count as its section's text, so "Pub/Sub" finds a sequence diagram.
 - **Only current versions are indexed.** Each match is checked against the hiding rules when it's found, so a match on a statement Claude may not see isn't shown. A project filter keeps the project's page and the pages that link to it. The date filters don't apply to the wiki.
-- **Results go into the same ranked list `search` already builds** (`service/reads.py:517`), so a wiki section competes with claims and commits:
+- **Results go into the list `search` builds** (`service/reads.py`, `merged`): each index is ranked by itself and the lists are merged by rank, so a wiki section competes with claims and commits without their scores being compared:
   - `item_type` `wiki`;
   - `page` and `section`, with the heading;
   - a snippet;

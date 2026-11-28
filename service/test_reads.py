@@ -178,18 +178,22 @@ def main():
 
     # search
     why = call("search", {"query": "redis"})
-    check("search finds a commit by the reason in its message body, best match first, with a snippet",
-          why["results"][0]["id"] == ids["Add cache layer"] and "«Redis»" in why["results"][0]["snippet"]
-          and why["results"][0]["project"] == "alpha")
+    commits = [r for r in why["results"] if r["item_type"] == "event"]
+    check("search finds a commit by the reason in its message body, the best commit first, with a snippet",
+          commits[0]["id"] == ids["Add cache layer"] and "«Redis»" in commits[0]["snippet"]
+          and commits[0]["project"] == "alpha")
+    kinds_on_top = {r["item_type"] for r in why["results"][:2]}
+    check("search ranks each index by itself and merges by rank: the best claim and the best commit come first",
+          kinds_on_top == {"claim", "event"} and why["results"][0]["item_type"] == "claim")
     check("search finds claims, accents folded, with their label",
           any(r["item_type"] == "claim" and r["id"] == "clm_dec1" and r["label"] == "unconfirmed"
               for r in call("search", {"query": "decisao"})["results"]))
     check("search matches other forms of a word, in English and Portuguese",
-          call("search", {"query": "servers"})["results"][0]["id"] == ids["Add cache layer"]
+          any(r["id"] == ids["Add cache layer"] for r in call("search", {"query": "servers"})["results"][:2])
           and any(r["id"] == "clm_dec1" for r in call("search", {"query": "decisões"})["results"])
           and any(r["id"] == ids["Fix login bug"] for r in call("search", {"query": "fixes"})["results"]))
-    check("search finds a commit by a file it changed", call("search", {"query": "cache_store"})["results"][0]["id"]
-          == ids["Add cache layer"])
+    check("search finds a commit by a file it changed", any(r["id"] == ids["Add cache layer"]
+                                                         for r in call("search", {"query": "cache_store"})["results"][:2]))
     check("search never returns confidential items or retracted claims",
           not any(r.get("project") == "secret" or r["id"] in ("clm_ret1", "clm_sec1")
                   for r in call("search", {"query": "cache redis secret decision"})["results"]))

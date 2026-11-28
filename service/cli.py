@@ -30,6 +30,8 @@ frontend exists. install.py puts a `pwi` launcher in ~/.local/bin.
     pwi chat-app disconnect  forget the app's key
     pwi eod setup --vault PATH  turn on the end-of-day agent: the Obsidian vault, --folder (Work),
                            --at (19:30) and --days (Mon..Fri); starts its timers
+    pwi eod model [ID]     show or pin the model every unattended run uses; 'default' removes the pin
+    pwi searches [clear]   the log of Claude's searches, kept redacted for the evaluation; clear removes them
     pwi eod check          which tools the agent gets: the layer's, connectors' read-only tools, the notes folder
                            (--allow TOOL or --block TOOL to change one)
     pwi eod run [--day D]  run the agent now (the timer runs it by itself); --force runs a day again;
@@ -67,6 +69,8 @@ import chat_app  # noqa: E402
 import cloud_sessions  # noqa: E402
 import collect  # noqa: E402
 import eod  # noqa: E402
+import notes_check  # noqa: E402
+import search_log  # noqa: E402
 import wiki_compile  # noqa: E402
 import wiki_site  # noqa: E402
 import evaluation  # noqa: E402
@@ -240,17 +244,54 @@ def chat_app_command(args):
     return 0
 
 
+def run_cost(record):
+    """' [model, tokens, cost]' for a run's line, from its run record; '' when there's none."""
+    parts = json.loads(record.get("models_used") or "[]")
+    if record.get("input_tokens") is not None or record.get("output_tokens") is not None:
+        parts.append(f"{(record.get('input_tokens') or 0) + (record.get('output_tokens') or 0):,} tokens")
+    if record.get("cost_usd") is not None:
+        parts.append(f"${record['cost_usd']:.2f}")
+    return f"  [{', '.join(parts)}]" if parts else ""
+
+
+def searches_command(db, args):
+    if args.step == "clear":
+        print(f"{search_log.clear(db)} logged searches removed.")
+        return 0
+    total = search_log.summary(db)
+    if not total["searches"]:
+        print("No searches logged yet. Each search Claude runs through the layer is kept, redacted, for the evaluation.")
+        return 0
+    print(f"{total['searches']} searches since {total['since']}: {total['found_nothing']} found nothing, "
+          f"{total['with_a_result_opened']} had a result Claude then opened.")
+    for r in search_log.recent(db, args.last):
+        print(f"  {r['at']}  {r['found']:>2} results, {r['opened']} opened  "
+              + (f"[{r['project_id']}] " if r["project_id"] else "") + r["query"])
+    return 0
+
+
 def eod_command(db, args):
     try:
         if args.step == "setup":
             done = eod.setup(db, args.vault, args.folder, args.at, args.days, args.claude,
-                             systemd=os.environ.get("PWI_NO_SYSTEMD") != "1")
+                             systemd=os.environ.get("PWI_NO_SYSTEMD") != "1", model=args.model)
             print(f"The end-of-day agent runs at {done['at']} ({done['days']}) and writes to {done['notes']}.")
+            print("  Model: " + (f"{done['model']}, pinned." if done["model"] else
+                                 "Claude Code's default, which can change by itself. Pin one with: pwi eod model ID"))
             if not done["is_vault"]:
                 print(f"  {done['vault']} has no .obsidian folder: is it your vault? Open it in Obsidian once.")
             print("  Next: pwi eod check, to see which tools it gets.")
             if not chat_app.connected():
                 print("  The review goes to Google Chat once the app is connected: pwi chat-app connect KEY_JSON")
+        elif args.step == "model":
+            if args.id is None:
+                pinned = eod.settings(db)["model"]
+                print(f"Unattended runs use {pinned}, pinned." if pinned else
+                      "No model is pinned: unattended runs use Claude Code's default. Pin one with: pwi eod model ID")
+            else:
+                pinned = eod.set_model(db, "" if args.id == "default" else args.id)
+                print(f"Unattended runs now use {pinned}. Each run records the models that answered." if pinned else
+                      "The pin is removed: unattended runs use Claude Code's default.")
         elif args.step == "check":
             done = eod.check(db, args.allow or (), args.block or ())
             print("Connected: " + ", ".join(f"{m['name']} ({m['status']})" for m in done["servers"]))
@@ -299,6 +340,7 @@ def eod_command(db, args):
                 return 0
             print(f"Runs at {cfg['at']} ({cfg['days']}), timers {'on' if s['timers'] else 'off'}; "
                   f"notes in {cfg['vault']}/{cfg['folder']}.")
+            print("Model: " + (f"{cfg['model']}, pinned." if cfg["model"] else "Claude Code's default (not pinned)."))
             tools = s["tools"]
             if tools:
                 print(f"Tools (checked {tools['checked_at']}): {len(tools['allowed'])} allowed, "
@@ -308,7 +350,12 @@ def eod_command(db, args):
             if s["chat_app_error"]:
                 print(f"  Last Chat app error: {s['chat_app_error']}")
             for r in s["runs"]:
-                print(f"  {r['day']} {r['kind']:<6} {r['status']:<7} {r['started_at']}  {r['detail'] or ''}")
+                print(f"  {r['day']} {r['kind']:<6} {r['status']:<7} {r['started_at']}  {r['detail'] or ''}" + run_cost(r))
+            if s["held"]:
+                print(f"Notes held back by the notes check ({len(s['held'])}), in {notes_check.HELD}/ in the notes folder:")
+                for day, name, why in s["held"]:
+                    print(f"  {day}  {name}: {'; '.join(why)}")
+                print("  Read one in a text editor, fix or delete it, and move it back if it's fine.")
     except eod.EodError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -413,6 +460,9 @@ def main():
     setup.add_argument("--at", default="19:30", help="when it runs, HH:MM (default: 19:30)")
     setup.add_argument("--days", default="Mon..Fri", help="which days, e.g. Mon..Fri (the default) or Mon,Wed,Fri")
     setup.add_argument("--claude", help="the claude command, if it isn't on PATH")
+    setup.add_argument("--model", help="pin the model every unattended run uses (default: keep the current choice)")
+    pin = agent.add_parser("model", help="show or pin the model every unattended run uses")
+    pin.add_argument("id", nargs="?", help="a model id or alias, as `claude --model` takes; 'default' removes the pin")
     checking = agent.add_parser("check", help="which tools it gets")
     checking.add_argument("--allow", action="append", metavar="TOOL", help="allow this tool too")
     checking.add_argument("--block", action="append", metavar="TOOL", help="deny this tool")
@@ -425,6 +475,9 @@ def main():
     agent.add_parser("finish", help="rewrite the day's notes with my answers").add_argument("--day", help="YYYY-MM-DD")
     agent.add_parser("status", help="settings, last runs and the review")
     agent.add_parser("off", help="stop the timers")
+    logged = commands.add_parser("searches", help="the log of Claude's searches, kept for the evaluation")
+    logged.add_argument("step", nargs="?", choices=["list", "clear"], default="list")
+    logged.add_argument("--last", type=int, default=30, help="how many to show (default 30)")
     pages = commands.add_parser("wiki", help="the knowledge wiki").add_subparsers(dest="step", required=True)
     compiling = pages.add_parser("compile", help="update the wiki pages that need it")
     compiling.add_argument("--page", action="append", metavar="ID", help="this page (repeat for more)")
@@ -466,6 +519,8 @@ def main():
                 return app_usage_command(db, args)
             elif args.command == "eod":
                 return eod_command(db, args)
+            elif args.command == "searches":
+                return searches_command(db, args)
             elif args.command == "wiki":
                 return wiki_command(db, args)
             elif args.command == "sources":

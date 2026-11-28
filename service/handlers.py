@@ -15,8 +15,10 @@ from contextlib import closing
 
 import app_usage
 import collect
+import search_log
 import store
 from chat import CHAT_READS
+from clean import clean, removed
 from reads import CONNECTOR_NAMES, READS
 from repos import REPO_READS
 from wiki import WIKI_READS, WIKI_WRITES
@@ -162,6 +164,7 @@ class Layer:
     def __init__(self, store_path, commit=None):
         self.store_path = store_path
         self.commit = commit
+        self.log_searches = True  # the evaluation's own calls turn this off
         self._refresh = None
         self._refresh_lock = threading.Lock()
 
@@ -201,12 +204,24 @@ class Layer:
         if name == "get_instructions":
             # The layer's own templates: served as instructions, not wrapped as data.
             return text_result(instructions(args["experience"]))
+        hidden = {}
+        if name in WRITES:
+            # Hidden text never gets saved: it's taken out of what Claude sends before any check or write.
+            args = clean(args, hidden)
         if name in READS:
             refreshed = self.refresh_if_stale() if name in REFRESHING else False
             with closing(store.connect(self.store_path)) as db:
                 result = READS[name](db, args)
                 result["coverage"] = coverage(db, refreshed)
+                if name == "search" and self.log_searches:
+                    search_log.record(db, args, result)
+                elif self.log_searches:
+                    search_log.opened(db, name, args)
             images = result.pop("_images", [])
+            # Hidden text never reaches Claude: HTML comments and invisible characters go, and the result says so.
+            result = clean(result, hidden)
+            if removed(hidden):
+                result["hidden_text_removed"] = removed(hidden)
             # The lookups are never trimmed: without them Claude stops at local data.
             kept = {k: result.pop(k) for k in LOOKUP_KEYS if k in result}
             result = fit(result)
@@ -226,6 +241,8 @@ class Layer:
                 return text_result(f"{name} was not run: {e}\nNothing was saved. Fix this and call {name} again, "
                                    "or tell me why you can't.", is_error=True)
             images = result.pop("_images", [])
+            if removed(hidden):
+                result["hidden_text_removed"] = removed(hidden)
             reply = text_result(as_data(result))
             add_images(reply, images)
             return reply

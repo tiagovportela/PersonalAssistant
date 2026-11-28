@@ -65,6 +65,7 @@ if os.environ.get("FAKE_CLAUDE_WRITES"):  # do what Claude would, through the la
                                  "sections": [{"id": "overview", "blocks": [{"text": "It renders maps.", "cites": [
                                      {**repo["cite_as"], "path": repo["readme"]["path"]}]}]}]})
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 7, "duration_ms": 60000,
+                  "total_cost_usd": 0.12, "modelUsage": {"claude-test-model": {}},
                   "result": f"Updated {page}. REPLY_MARKER", "permission_denials": []}))
 '''
 
@@ -214,6 +215,11 @@ def main():
     check("--page and --all can't go together",
           subprocess.run([*cli, "wiki", "compile", "--page", "atlas", "--all"], capture_output=True, text=True,
                          timeout=60).returncode == 1)
+
+    used = db.execute("SELECT r.models_used, r.cost_usd, r.ended FROM run_records r JOIN wiki_runs w ON w.id = r.run_id"
+                      " WHERE r.kind = 'wiki' AND w.status = 'ok' ORDER BY r.id DESC LIMIT 1").fetchone()
+    check("each compile run records the model that answered, its cost and how it ended",
+          used is not None and json.loads(used[0]) == ["claude-test-model"] and used[1] == 0.12 and used[2] == "success")
 
     counts = retention.run(paths.STORE_PATH, now=time.time() + 100 * 86400)
     check("retention removes old compile runs with the audit trail",

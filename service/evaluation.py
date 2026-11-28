@@ -144,6 +144,7 @@ def leak_check(store_path, db, days, active_projects, labelled_texts):
     """Calls Claude's read tools over these days and looks for anything Claude must never see."""
     import handlers  # imported here: it needs the contracts folder on the path
     layer = handlers.Layer(store_path)
+    layer.log_searches = False  # these are the check's searches, not mine
     forbidden = {r[0]: "confidential event" for r in db.execute("SELECT id FROM confidential_events")}
     forbidden |= {r[0]: "event from a disabled source" for r in db.execute(
         "SELECT e.id FROM events e JOIN sources s ON s.id = e.source_id WHERE s.enabled = 0")}
