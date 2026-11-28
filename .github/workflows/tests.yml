@@ -25,6 +25,11 @@ jobs:
       - name: Run every test file
         env:
           PWI_NO_CANARY: "1"
+          # The tests make throwaway repositories with their own empty Git config, so commits need a name here.
+          GIT_AUTHOR_NAME: tests
+          GIT_AUTHOR_EMAIL: tests@example.com
+          GIT_COMMITTER_NAME: tests
+          GIT_COMMITTER_EMAIL: tests@example.com
         run: |
           failed=0
           for t in schema/test_schema.py contracts/test_*.py service/test_*.py test_install.py; do
