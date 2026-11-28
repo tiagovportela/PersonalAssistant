@@ -139,6 +139,10 @@ def main():
         reads.computer_time = real
     check("a tool that gets a number wrong is caught, and only that kind fails",
           {r["kind"] for r in broken if not r["ok"]} == {"active_minutes"})
+    trimmed = {"events_by_project": {"alpha": {"commits": [1] * 17}}, "full_counts": {"events_by_project.alpha.commits": 42}}
+    check("a count read from a list the layer cut to fit comes from its full count",
+          eval_numbers.read_path(trimmed, ["events_by_project", "alpha", "commits", "#len"]) == 42
+          and eval_numbers.read_path({"due": [1, 2]}, ["due", "#len"]) == 2)
     summary, wrong = eval_numbers.canary(paths.STORE_PATH)
     last = eval_numbers.last_canary()
     check("the nightly canary saves its result, and says when it's due again",

@@ -263,6 +263,14 @@ def main():
     trimmed = handlers.fit(big)
     check("results over 40,000 characters are trimmed and say so",
           len(json.dumps(trimmed)) <= handlers.MAX_CHARS and trimmed["truncated"] is True and trimmed["gaps"])
+    busy = {"events_by_project": {"alpha": {"commits": [{"title": "c" * 300, "n": n} for n in range(200)]}},
+            "due": [{"text": "d" * 300, "n": n} for n in range(10)], "pages": [{"t": "p" * 100} for _ in range(50)]}
+    cut = handlers.fit(busy)
+    check("a cut list keeps its full length in full_counts, by path, and the gap says to count from it",
+          cut["full_counts"]["events_by_project.alpha.commits"] == 200
+          and len(cut["events_by_project"]["alpha"]["commits"]) < 200 and "full_counts" in cut["gaps"][-1])
+    check("commitments due are kept whole while commits and pages can still be cut",
+          len(cut["due"]) == 10 and "due" not in cut["full_counts"])
     db.close()
 
 
