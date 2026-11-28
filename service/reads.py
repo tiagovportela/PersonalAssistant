@@ -518,6 +518,22 @@ def fts_query(text):
     return " OR ".join(dict.fromkeys(terms)) or None
 
 
+# The indexes search reads, in the order that breaks a tie between equal ranks: what I confirmed or
+# compiled first, then what happened, then what I only looked at.
+SEARCH_GROUPS = ("claims", "wiki", "events", "artifacts", "firefox", "app_usage")
+
+
+def merged(lists, limit):
+    """One ranked list from several, by rank: every list's best match comes before any list's second.
+    Each list is sorted by its own BM25 score (lower is better); the scores are never compared across lists."""
+    ranked = []
+    for order, group in enumerate(SEARCH_GROUPS):
+        for position, (_, item) in enumerate(sorted(lists.get(group, []), key=lambda pair: pair[0])):
+            ranked.append((position, order, item))
+    ranked.sort(key=lambda entry: entry[:2])
+    return [item for _, _, item in ranked[:limit]]
+
+
 def search(db, args):
     query = fts_query(args["query"])
     if query is None:
@@ -525,9 +541,11 @@ def search(db, args):
     kinds = args.get("kinds") or DEFAULT_SEARCH_KINDS
     limit = args.get("limit", 20)
     project, since, until = args.get("project"), args.get("since"), args.get("until")
-    found = []
+    # One list per index. BM25 scores from different indexes can't be compared, so each list is ranked
+    # by itself and the lists are merged by rank (see merged, below).
+    lists = {group: [] for group in SEARCH_GROUPS}
 
-    def events(condition, cap, key=None):
+    def events(group, condition, cap, key=None):
         """Matching events; with `key`, each page or window once, with how many matches it had."""
         sql = ("SELECT e.*, snippet(events_fts, -1, '«', '»', '…', 12) AS snip, bm25(events_fts, 2.0, 1.0) AS rank"
                f" FROM events_fts JOIN events_for_claude e ON e.seq = events_fts.rowid WHERE events_fts MATCH ? AND ({condition})")
@@ -550,18 +568,18 @@ def search(db, args):
             if key:
                 item["matches"] = 1
                 seen[key(r)] = item
-            found.append((r["rank"], item))
+            lists[group].append((r["rank"], item))
 
     work = [EVENT_KINDS[k] for k in kinds if k in EVENT_KINDS]
     if work:
-        events(f"e.type <> 'git.snapshot' AND ({' OR '.join(work)})", limit)
+        events("events", f"e.type <> 'git.snapshot' AND ({' OR '.join(work)})", limit)
     # Visits and windows repeat, so each page or title comes once; and unless asked for alone, they get a
     # share of the results, so they don't push out commits and claims.
     share = limit if set(kinds) <= {"firefox", "app_usage"} else max(5, limit // 4)
     if "firefox" in kinds:
-        events("e.type = 'firefox.visit' AND e.gone_at IS NULL", share, key=lambda r: json.loads(r["payload"]).get("url"))
+        events("firefox", "e.type = 'firefox.visit' AND e.gone_at IS NULL", share, key=lambda r: json.loads(r["payload"]).get("url"))
     if "app_usage" in kinds:
-        events("e.type = 'app.focus' AND e.title IS NOT NULL", share, key=lambda r: r["title"])
+        events("app_usage", "e.type = 'app.focus' AND e.title IS NOT NULL", share, key=lambda r: r["title"])
 
     if "claims" in kinds:
         day = "COALESCE(c.about_day, substr(c.version_at, 1, 10))"
@@ -575,7 +593,7 @@ def search(db, args):
                 params.append(value)
         for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, limit)).fetchall():
             item = claim_item(db, r)
-            found.append((r["rank"], {"item_type": "claim", "id": r["id"], "local_day": r["about_day"] or r["version_at"][:10],
+            lists["claims"].append((r["rank"], {"item_type": "claim", "id": r["id"], "local_day": r["about_day"] or r["version_at"][:10],
                                       "snippet": r["snip"], **item}))
 
     if "artifacts" in kinds:
@@ -588,15 +606,14 @@ def search(db, args):
             sql += " AND a.project_id = ?"
             params.append(project)
         for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, limit)):
-            found.append((r["rank"], {"item_type": "artifact", "id": r["id"], "kind": r["kind"], "title": r["title"],
+            lists["artifacts"].append((r["rank"], {"item_type": "artifact", "id": r["id"], "kind": r["kind"], "title": r["title"],
                                       "url": r["url"], "project": r["project_id"], "snippet": r["snip"]}))
 
     if "wiki" in kinds:
         import wiki  # here, not at the top: wiki imports this module
-        found += wiki.search_hits(db, query, project, limit)
+        lists["wiki"] += wiki.search_hits(db, query, project, limit)
 
-    found.sort(key=lambda pair: pair[0])  # bm25: lower is a better match
-    results = [item for _, item in found[:limit]]
+    results = merged(lists, limit)
     result = {"query": args["query"], "results": results, "found": bool(results),
               "online_lookups": search_lookups(db, args["query"], since, until)}
     if not results:

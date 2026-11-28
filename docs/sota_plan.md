@@ -1,11 +1,15 @@
 # Improvement plan: the layer at the 2026 state of the art (proposal for brief v0.9)
 
-A plan to bring the whole layer (collection, claims, search, the knowledge wiki, the end-of-day agent, the evaluation and the planned meeting pipeline) to the level of what was published between 1 February and 27 November 2026, and to work the way Anthropic, OpenAI and Google DeepMind say they work. Nothing here is built. Each step that changes a rule of the brief says so, and waits for my decision.
+**Status, 28 November 2026.** Built: what each unattended run used, with the model pinned (step 1.1); the log of every search (step 1.2); hidden text taken out of what Claude reads and writes (step 3.1); the check on the vault's notes (step 3.2); and search ranked per index (step 4.1). The rest is a proposal.
+
+A plan to bring the whole layer (collection, claims, search, the knowledge wiki, the end-of-day agent, the evaluation and the planned meeting pipeline) to the level of what was published between 1 February and 27 November 2026, and to work the way Anthropic, OpenAI and Google DeepMind say they work. Each step that changes a rule of the brief says so, and waits for my decision.
 
 It rests on three things:
 - **My docs:** brief v0.6, architecture v0.2, [`end_of_day_agent.md`](end_of_day_agent.md), [`knowledge_wiki.md`](knowledge_wiki.md), the contracts and the schema.
 - **The code** at commit `e76ddc0`.
 - **The literature report:** [`reports/Frontier methods since February 2026.md`](../reports/Frontier%20methods%20since%20February%202026.md), with its notes in `research_notes/`. Every source in it is dated 1 February 2026 or later. The report says how strong each finding is; this plan repeats that only where a decision depends on it.
+
+**Checked against OpenAI's data agent** (28 November): [*Inside OpenAI's in-house data agent*](https://openai.com/index/inside-our-in-house-data-agent/) (29 January 2026, just before the window) and [*Now everyone can put data to work*](https://openai.com/index/put-data-to-work/) (10 September 2026), both read in full. Nothing in them contradicts the plan. They back its evals, its pass-through access and its evidence behind each finding, and they add gaps G18 to G21 and two smaller points, marked *data agent* below. Reports of OpenAI's *Athena* platform were seen only as search summaries of a report OpenAI hasn't confirmed, and the plan doesn't rest on them.
 
 **Limits of the evidence.** OpenAI's and Google's sites and the labs' system cards couldn't be opened, so their material comes from search snippets, OpenAI's Cookbook repository and Anthropic's summaries. Many papers were read as abstracts only, and all are preprints. Nothing published in the window tests Portuguese and English work data, a store that mixes Git, sessions, browsing and app usage, or a person confirming memory. So almost no published number transfers to my layer directly, and step 1 below is what turns each recommendation into a measurement.
 
@@ -60,6 +64,10 @@ Plain boxes exist today; green ones are added or changed by the plan. A local em
 | G15 | **Tests run by hand,** with no run on push. | no CI |
 | G16 | **Meetings (Phase 3) aren't built,** and the speech choice was made on read Brazilian sentences. | `docs/whisper_benchmark.md` |
 | G17 | **Backup is still open** (brief §15). | |
+| G18 | **No definitions in one place.** What a project, a collector's event or a label means is spread across prose in several docs. OpenAI's agent relies on descriptions curated by experts and on shared metric definitions. | `contracts/instructions/common.md` |
+| G19 | **My corrections don't become standing context.** A correction or a retraction fixes one claim; the rule behind it isn't kept for the next run. OpenAI's agent keeps corrections as memories, saved only when the user agrees. | `service/review.py` |
+| G20 | **Overlapping tools aren't cut.** OpenAI found that overlapping tools confused its agent, and that consolidating them helped. | `contracts/tools.py` |
+| G21 | **Nothing says what each collector's events mean,** derived from its code: what it records, how often, what it leaves out. OpenAI's lesson: a table's meaning "lives in the code that produces it". | `service/collect_*.py` |
 
 ## The plan
 
@@ -85,7 +93,8 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
 5. **Three levels** for each change: the tools called directly; a plain loop over the tools; the real `claude -p` run with its tool list. A score at one level doesn't transfer to another.
 6. **Rules for every run of the suite:** 3 repeats, the spread reported; a baseline arm (for the wiki: the same questions with the wiki turned off); the pass mark written before the run; the same grader for both sides of a comparison.
 7. **Check the grader.** Any Claude grader is compared with my blind labels on about 100 items, with agreement corrected for chance, before its numbers count. Where code can decide, code decides.
-8. **Unit tests on every push** (G15), in GitHub Actions. They hold no work data. The five sets never leave the laptop.
+8. **The suite also runs every night,** as a canary, so drift between changes shows (*data agent*: its evals run continuously, not only on a change).
+9. **Unit tests on every push** (G15), in GitHub Actions. They hold no work data. The five sets never leave the laptop.
 
 *Done when* `pwi eval run` gives a table for the current system, and I've set the pass marks from it, as the brief's §16 says.
 
@@ -93,7 +102,10 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
 
 1. **Check support, not existence** (G3):
    - **Narrower citations.** A file citation gains a line range, an event or message citation a short quote. Code checks that the quote is in the source.
-   - **A checker run.** After the end-of-day agent and after each compile run, a second headless run with no write tools reads each new claim or statement beside its evidence, and answers supported, contradicted or not found. It runs on a different model from the writer. Its verdict is stored per citation.
+   - **A checker run.** After the end-of-day agent and after each compile run, a second headless run reads each new claim or statement beside its evidence, and answers supported, contradicted or not found, with the passage that says so. Code checks that the passage is in the evidence; a verdict without one counts as not found.
+   - **The checker is another Claude model than the writer's,** pinned by id. It gets no tools: the layer hands it the claim and its quoted evidence, so text in the evidence can't make it do anything. Its verdict is stored per citation, marked *same family*, since a model checking its own family shares some of its blind spots.
+   - **Shadow mode first.** Its verdicts are stored and compared with my blind labels, and don't reorder my review until agreement passes the mark set in step 1.
+   - **Later, if my company allows the data to go there:** two checkers from other model families (a Google model and an OpenAI model, through GitHub Copilot CLI, reviewed and pinned). Both supported passes; both not found or contradicted goes to the top of my review; a disagreement comes to me with both verdicts. No third model reconciles them, since the disagreement is the signal.
    - **What happens next.** Not found and contradicted go to the top of my review and stay out of the wiki. The check is against the evidence itself, not the claim text: one study found citations 0.86 precise against a summary and 0.12 against the sources.
    - **Later, by measurement:** a small local model as the first pass for short quotes. In English they match a frontier grader (0.88 to 0.90 against 0.87); nothing tests them in Portuguese, so the claims set decides.
 2. **Record where evidence came from** (G7). Code, not Claude, sets an origin on each piece of evidence when it's saved: *mine* (my commits, my sessions, messages I sent, documents I edited), *others'* (messages and documents from other people, repository files by other authors), *web* (pages I visited). A summary can't raise it.
@@ -111,6 +123,9 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
    - refuse a page that grows past its sources;
    - rebuild `status` from the current claims each time, not from its last text.
 7. **No silent expiry** (G13). A week before unconfirmed claims expire, the review lists them once: confirm, or let go.
+8. **Definitions in one file** (G18): `contracts/definitions.md`, which I write and every run loads. It says what each project is, what the labels mean, and the terms I use in Portuguese and English.
+9. **A note per collector, from its code** (G21). Claude writes it once from the collector's code and I check it: what it records, how often, what it leaves out. It's rewritten when the collector changes.
+10. **Corrections become rules** (G19). When I correct or retract a claim, the review offers to keep the reason as a short rule, for one project or for all. A rule exists only after my click, records the correction it came from, can be edited and deleted in the frontend, and adds a case to the claims set, so the suite shows whether it's still needed.
 
 *Done when* the claims and wiki sets show the share of unsupported statements, before and after, with the same grader.
 
@@ -156,7 +171,9 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
 4. **Instructions are releases.** A change to `contracts/` runs the suite at the third level before it's installed, with the result kept beside the commit. A line added to instructions gets tested with and without. Anthropic traced a quality drop to one system-prompt line that had passed weeks of testing.
 5. **A model change is a release too:** rerun the suite with the same grader, then remove the instructions and checks the new model no longer needs, one at a time.
 6. **Smaller tool results.** Results are JSON indented by two spaces, up to 40,000 characters. Compact JSON, and the second level of the suite to check that Claude still picks the right tool among 24 (the wiki doc's open question).
-7. **Keep the transcript of a failed run,** locally, under the audit trail's retention, so failures can be read and turned into test cases.
+7. **Fewer tools** (G20). Find the tools among the 24 that overlap, merge them, and keep the merge only if the second level of the suite shows Claude picks the right tool more often.
+8. **Test shorter instructions.** Run each contract against a version that gives the goal and fewer steps, and keep whichever scores better (*data agent*: highly prescriptive prompts made its results worse).
+9. **Keep the transcript of a failed run,** locally, under the audit trail's retention, so failures can be read and turned into test cases.
 
 *Done when* a prompt or model change can't be installed without a suite result.
 
@@ -190,6 +207,7 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
 | Claims are confirmed one by one. | Low-risk claims that passed every check can be confirmed together, per project. |
 | Unconfirmed claims expire after 90 days. | They're listed once before they go. |
 | The model for unattended runs is Claude Code's default. | Pinned; a change is a release. |
+| A correction fixes one claim. | A correction can become a rule, for a project or for all, saved only on my click. |
 
 ## Order and effort
 
@@ -206,7 +224,8 @@ Three parts need nothing from step 1 and could go first: cleaning text (step 3.1
 
 ## Open questions
 
-- **Checker model.** Which model checks the writer's work, given one Team account: a different Claude model, or a local one?
-- **The search log.** Is keeping every query acceptable under my company's policy, as the audit trail is?
+- **Checker model.** Decided for now: another Claude model than the writer's. Open: may claims and their evidence go to Google and OpenAI models through GitHub Copilot CLI, and does Copilot CLI run unattended with every tool off and a chosen model?
+- **The search log.** It's built and on. Is keeping every query acceptable under my company's policy, as the audit trail is? If not, `pwi searches clear` removes it, and the logging comes out.
+- **Rules from corrections.** May the end-of-day agent propose a rule, or only I?
 - **Planted wrong cards.** Do I want them?
 - **The MCP revision of 28 July 2026** removes the handshake and sessions. The service already works without a handshake per connection; when Claude Desktop for Linux moves to it, the bridge and `handlers.py` need checking.

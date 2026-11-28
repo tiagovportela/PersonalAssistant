@@ -42,6 +42,10 @@ The run is in `dontAsk` mode: anything not on the list is denied instead of wait
 
 The finish run gets only `get_day` and `Edit` inside that day's folder.
 
+**The model.** `pwi eod model ID` pins the model for the run, the finish run and the wiki's compile run. Without a pin they use Claude Code's default. Each run's record (`run_records`) keeps the pin, the models that answered, Claude Code's version, the installed commit with a hash of the prompt, turns, tokens, cost, the tools denied and how it ended; never what Claude read or wrote.
+
+**The notes check.** After the run and after each rewrite, `service/notes_check.py` reads every note written since the run started. A note fails with a remote image or embed, HTML that loads or runs something, a link that isn't https, http or `obsidian:`, a link to a host that isn't a connector's or in any saved reference or alias, or an address over 500 characters. Failing notes move to `.pwi-held/<day>/` in the notes folder, with the reasons in `held.json`; the run's detail and `pwi eod status` say so. Code blocks aren't checked, since they don't load anything.
+
 ## The Chat review
 
 The layer's Chat app is a service account in my Google Cloud project, with the `chat.bot` and `pubsub` scopes only. It's a separate identity from my read-only sign-in, which stays read-only. Google Chat publishes the app's events to a Pub/Sub topic, and the service pulls them (a long request that ends as soon as I click), so nothing on the laptop listens on the network.

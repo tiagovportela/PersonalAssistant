@@ -51,6 +51,8 @@ A folder allowlists every Git repository in it, up to 4 levels down. It skips hi
 | `pwi eval label [DAY]`, `pwi eval report` | The 5-day evaluation, below. |
 | `pwi google connect FILE`, `status`, `disconnect` | The layer's own read-only Google sign-in, for Google Chat. |
 | `pwi eod setup --vault PATH` | Turns on the end-of-day agent: the Obsidian vault, and `--folder` (Work), `--at` (19:30) and `--days` (Mon..Fri). Writes and starts its timers, and the wiki's compile run that follows each run. |
+| `pwi eod model [ID]` | Shows or pins the model every unattended run uses (the end-of-day agent, its rewrite and the wiki's compile run). Without a pin they use Claude Code's default, which can change by itself. `default` removes the pin. |
+| `pwi searches`, `pwi searches clear` | The log of every search Claude ran through the layer: the words (redacted), how many results, and how many Claude opened next. It's where the evaluation's test queries will come from. `clear` removes it. |
 | `pwi eod check` | Shows which tools the agent gets: the layer's without the approval ones, connectors' read-only tools, edits only in the notes folder. `--allow TOOL` or `--block TOOL` changes one. |
 | `pwi eod run`, `finish`, `status`, `off` | Runs the agent now (`--day`, `--force`, or `--from` and `--to` for every workday in a range, oldest first, with one Chat review at the end); rewrites a day's notes with my answers; shows the last runs and what's waiting; stops the timers. |
 | `pwi chat-app connect KEY`, `status`, `disconnect` | The layer's Google Chat app, which posts the end-of-day review to my direct message with it (`--subscription NAME`). |
@@ -58,6 +60,8 @@ A folder allowlists every Git repository in it, up to 4 levels down. It skips hi
 | `pwi wiki build`, `open` | Builds the wiki as a plain static site for agents in `~/.local/share/pwi/wiki` (HTML, Markdown, JSON, `llms.txt`, and the diagrams as SVG and PNG), and opens it in the browser. The service rebuilds it within a minute of any change. Read and browse it in the frontend's Wiki section. |
 
 The service collects at login (catching up after a shutdown) and then every hour, also after the laptop wakes from sleep.
+
+**What Claude never sees or saves:** hidden text. HTML comments and invisible characters (zero-width and direction marks, Unicode tags, variation selectors) are taken out of every tool result and of everything Claude sends to a write tool, and the result says how many were removed (`hidden_text_removed`). They're how instructions get planted in a README, a commit message or a chat message.
 
 **Retention:** once a day, at the first moment the laptop has been idle for 5 minutes (from GNOME's idle monitor, which reads only the time since your last input), the service deletes what's past its retention: events after 90 days, unconfirmed claims not changed for 90 days, unconfirmed session notes about days over 90 days old, and audit entries after 90 days. Confirmed claims are kept until you delete them, and Claude says when their evidence has expired. Retracted claims stay for history. If the laptop is never idle, retention runs anyway after 26 hours.
 
@@ -82,6 +86,10 @@ Claude sees browsing and computer time as summaries (in `get_day`, `get_week` an
 ## End-of-day agent
 
 At 19:30 on workdays, a timer runs Claude Code by itself in my Obsidian vault. It reads my day through the layer and the connectors I allow, writes the missing session notes, saves decisions, commitments (with who they're promised to), blockers and facts as unconfirmed claims, and writes the day's notes: an executive summary and one note per project, linked to hub notes for projects, people and sources, with nested tags for Obsidian's graph. Then the layer posts the claims to my direct message with its Google Chat app, as cards with Confirm, Save correction, Dispute and Retract. Only my clicks count, checked by the layer itself, and each is recorded as my change. Once I've answered them all, Claude rewrites the day's notes with my answers.
+
+Before I open them, code checks every note a run wrote. A note with a remote image or embed, HTML that loads something, a link to a host the layer doesn't know, or a very long address is moved to `.pwi-held/<day>/` in the notes folder, which Obsidian doesn't show; `pwi eod status` lists what's held and why. Obsidian loads a remote image as soon as a note is shown, so such a note could send my data out.
+
+Each run records what it used: the model I pinned and the models that answered, Claude Code's version, which instructions, turns, tokens, cost, the tools denied and how it ended (`pwi eod status` shows the last runs' model, tokens and cost).
 
 Claude gets an exact tool list: the layer's tools without the approval ones, connector tools that only read, and edits only inside the notes folder. Nothing it runs can send, share or change anything online. The design, what it changes in the brief, and the Google Cloud setup for the Chat app are in [`docs/end_of_day_agent.md`](docs/end_of_day_agent.md); the agent's instructions and the notes layout in [`contracts/agent/`](contracts/agent).
 

@@ -218,6 +218,8 @@ DROP TABLE review_items; DROP TABLE review_messages; DROP TABLE review_batches; 
 DROP VIEW wiki_current; DROP TABLE wiki_links; DROP TABLE wiki_citations; DROP TABLE wiki_statements;
 DROP TABLE wiki_sections; DROP TABLE wiki_notes; DROP TABLE wiki_versions; DROP TABLE wiki_pages;
 DROP TABLE wiki_fts; DROP TABLE wiki_pages_fts; DROP TABLE search_misses; DROP TABLE wiki_runs;
+DROP TRIGGER IF EXISTS search_log_forgets_events; DROP TRIGGER IF EXISTS search_log_forgets_claims; DROP TRIGGER IF EXISTS search_log_forgets_artifacts;
+DROP TRIGGER IF EXISTS search_log_forgets_wiki_pages; DROP TABLE search_log_results; DROP TABLE search_log; DROP TABLE run_records;
 DELETE FROM retention WHERE item_type IN ('wiki_version', 'search_miss');
 UPDATE schema_version SET version = 1;
 """
@@ -256,6 +258,14 @@ def test_migration():
               == {"wiki_version": 90, "search_miss": 90}
               and db.execute("insert into audit_log (at, actor, action, item_type) values (?, 'claude', 'read_repo', 'repo')",
                              (NOW,)).rowcount == 1)
+        db.execute(UPSERT_EVENT, event("tmp1", "A commit to delete"))
+        db.execute("insert into search_log (at, query, kinds, found) values (?, 'old', '[]', 1)", (NOW,))
+        db.execute("insert into search_log_results (log_id, position, item_type, item_id) values (1, 1, 'event', 'git:commit:tmp1')")
+        db.execute("delete from events where id = 'git:commit:tmp1'")
+        check("the upgrade adds the run records and the search log, whose results go with the item they name",
+              db.execute("select count(*) from run_records").fetchone() == (0,)
+              and db.execute("select count(*) from search_log").fetchone() == (1,)
+              and db.execute("select count(*) from search_log_results").fetchone() == (0,))
         check("after the upgrade, existing events are searchable by message body",
               db.execute("select count(*) from events_fts where events_fts match 'porque'").fetchone() == (1,))
         backup = sqlite3.connect(Path(tmp) / "store.db.bak-v1")
