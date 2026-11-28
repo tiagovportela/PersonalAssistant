@@ -74,7 +74,7 @@ with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps({"tools": tools, "write_refused": write["result"]["isError"]}) + "\n")
 wrong = os.environ.get("FAKE_WRONG")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.01,
-                  "result": f"I counted the commits.\n{commits + (1 if wrong else 0)}"}))
+                  "result": f"I counted the commits.\n\nANSWER: {commits + (1 if wrong else 0)}"}))
 '''
 
 
@@ -173,6 +173,13 @@ def main():
           "propose_claim" not in log[1]["tools"] and "get_day" in log[1]["tools"] and "read_confidential" not in log[1]["tools"]
           and log[1]["write_refused"] is True and argv[argv.index("--model") + 1] == "claude-test"
           and "--strict-mcp-config" in argv and "Bash" in argv[argv.index("--disallowedTools"):])
+    check("each answer keeps Claude's reply and the tools it called, to trace a wrong one",
+          answered[0]["calls"][-1] == {"tool": "get_day", "args": {"day": d1}} and "ANSWER: 4" in answered[0]["reply"])
+    check("only an ANSWER line counts: prose numbers, separators and hours are never guessed from",
+          eval_numbers.number_in("It was 17 h 45 min.\nANSWER: 1065") == 1065.0
+          and eval_numbers.number_in("About 1,065 minutes, 17 h 45 min") is None
+          and eval_numbers.number_in("ANSWER: 0\nwait, more\nANSWER: 4.3") == 4.3
+          and eval_numbers.number_in("**ANSWER: 12**") == 12.0)
     os.environ["FAKE_WRONG"] = "1"
     check("a wrong answer from Claude is counted wrong",
           [r["ok"] for r in eval_numbers.run_claude(copy, ask[:1], str(claude))] == [False])
@@ -210,9 +217,14 @@ def main():
     # when copies go
     old = eval_numbers.snapshot()
     os.utime(old, (time.time() - 20 * 86400, time.time() - 20 * 86400))
+    old_run = eval_numbers.save("claude", "test", answered)
+    os.utime(old_run, (time.time() - 100 * 86400, time.time() - 100 * 86400))
     counts = retention.run(paths.STORE_PATH)
     check("retention deletes frozen copies older than 14 days, and keeps newer ones",
           counts["eval_snapshots"] == 1 and not old.exists() and copy.exists())
+    check("saved runs, which keep Claude's replies, go after 90 days, and the newer ones stay",
+          counts["eval_runs"] == 1 and not old_run.exists()
+          and any((paths.DATA_DIR / "evaluation" / "numbers").glob("*-tools.json")))
     admin.delete(db, [{"type": "event", "id": "git:commit:b1"}], {})
     check("a delete in the frontend removes every frozen copy, so nothing deleted outlives it there",
           eval_numbers.snapshots() == [])

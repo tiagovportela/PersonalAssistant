@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
 
 import json  # noqa: E402
+import os  # noqa: E402
 
 from handlers import Layer, RpcError, text_result  # noqa: E402
 from tools import TOOLS  # noqa: E402
@@ -23,6 +24,10 @@ READ_ONLY = {t["name"] for t in TOOLS if t["annotations"]["readOnlyHint"]} - {"r
 
 class FrozenLayer(Layer):
     def call_tool(self, name, args):
+        trace = os.environ.get("PWI_EVAL_TRACE")
+        if trace:  # which tools Claude called, with what, so a wrong answer can be traced
+            with open(trace, "a") as f:
+                f.write(json.dumps({"tool": name, "args": args}, ensure_ascii=False) + "\n")
         if name not in READ_ONLY:
             return text_result(f"{name} isn't available in an evaluation run: it only reads a frozen copy.", is_error=True)
         return super().call_tool(name, args)

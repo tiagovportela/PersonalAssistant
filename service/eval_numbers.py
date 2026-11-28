@@ -218,11 +218,15 @@ def run_tools(store_path, questions):
     return results
 
 
-ASK = """Answer one question about my work from the layer's tools. Use only the tools you have. Reply with the
-number alone on the last line, as digits (a decimal point is fine), with no unit. If the layer has nothing, the
-number is 0.
+ASK = """Answer one question about my work from the layer's tools. Use only the tools you have.
+
+End your reply with one line exactly like this, and nothing after it:
+ANSWER: <the number>
+Write the number as plain digits, with a decimal point if needed: no thousands separator, no unit, no hours and
+minutes (say 1065, not 1,065 or 17 h 45 min). If the layer has nothing, the number is 0.
 
 Question: {question}"""
+REPLY_CHARS = 4000  # what's kept of each reply, to read a wrong answer
 
 
 def claude_config(snapshot_path):
@@ -234,11 +238,10 @@ def claude_config(snapshot_path):
 
 
 def number_in(text):
-    for line in reversed((text or "").strip().splitlines()):
-        found = re.findall(r"-?\d+(?:[.,]\d+)?", line)
-        if found:
-            return float(found[-1].replace(",", "."))
-    return None
+    """The number on the reply's last `ANSWER:` line, or None when there isn't one: a reply that doesn't follow
+    the format counts as not answered, never as a number guessed from its prose."""
+    found = re.findall(r"(?im)^\W*ANSWER\W*:\W*(-?\d+(?:\.\d+)?)\W*$", text or "")
+    return float(found[-1]) if found else None
 
 
 def run_claude(snapshot_path, questions, claude, model=None, each=None):
@@ -248,6 +251,7 @@ def run_claude(snapshot_path, questions, claude, model=None, each=None):
     reads = [f"mcp__pwi__{t['name']}" for t in TOOLS if t["annotations"]["readOnlyHint"]
              and t["name"] not in ("read_confidential", "chat_spaces", "chat_messages")]
     config = claude_config(snapshot_path)
+    trace = paths.RUNTIME_DIR / "eval-trace.jsonl"
     workdir = paths.RUNTIME_DIR / "eval-claude"
     workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
     results = []
@@ -255,18 +259,28 @@ def run_claude(snapshot_path, questions, claude, model=None, each=None):
         argv = [claude, "-p", "--output-format", "json", "--permission-mode", "dontAsk", "--strict-mcp-config",
                 *(["--model", model] if model else []), "--mcp-config", str(config), "--allowedTools", *reads,
                 "--disallowedTools", "Bash", "Read", "Glob", "Grep", "Edit", "Write", "WebFetch", "WebSearch", "Task", "Agent"]
-        got, cost, error = None, None, None
+        got, cost, error, reply = None, None, None, ""
+        trace.unlink(missing_ok=True)
         try:
             done = subprocess.run(argv, input=ASK.format(question=q["question"]), capture_output=True, text=True,
-                                  cwd=workdir, env=eod.child_env(claude), timeout=CLAUDE_TIMEOUT)
+                                  cwd=workdir, env={**eod.child_env(claude), "PWI_EVAL_TRACE": str(trace)},
+                                  timeout=CLAUDE_TIMEOUT)
             result = json.loads(done.stdout.strip().splitlines()[-1])
-            got, cost = number_in(str(result.get("result") or "")), result.get("total_cost_usd")
+            reply = str(result.get("result") or "")
+            got, cost = number_in(reply), result.get("total_cost_usd")
+            if got is None and not result.get("is_error"):
+                error = "no ANSWER line"
             if result.get("is_error"):
                 error = str(result.get("subtype"))
         except (subprocess.TimeoutExpired, ValueError, IndexError, OSError) as e:
             error = type(e).__name__
-        entry = {"id": q["id"], "kind": q["kind"], "answer": q["answer"], "got": got, "ok": close_enough(q, got),
-                 "cost_usd": cost, **({"error": error} if error else {})}
+        try:
+            calls = [json.loads(line) for line in trace.read_text().splitlines()]
+        except (OSError, ValueError):
+            calls = []
+        entry = {"id": q["id"], "kind": q["kind"], "question": q["question"], "answer": q["answer"], "got": got,
+                 "ok": close_enough(q, got), "cost_usd": cost, "calls": calls, "reply": reply[-REPLY_CHARS:],
+                 **({"error": error} if error else {})}
         results.append(entry)
         if each:
             each(entry)
@@ -316,6 +330,19 @@ def canary(store_path=None):
     results = run_tools(store_path, questions)
     save("tools", "live", results)
     return summarise(results), [r for r in results if not r["ok"]]
+
+
+def expire_runs(now=None, days=90):
+    """Deletes saved runs older than the audit trail's retention: a Claude run keeps its replies, which are work
+    content. Returns how many."""
+    folder = evaluation.folder() / "numbers"
+    cutoff = (now or time.time()) - days * 86400
+    gone = 0
+    for path in (folder.glob("*.json") if folder.exists() else []):
+        if path.name != "latest-canary.json" and path.stat().st_mtime < cutoff:
+            path.unlink(missing_ok=True)
+            gone += 1
+    return gone
 
 
 def last_canary():
