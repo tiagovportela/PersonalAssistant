@@ -51,6 +51,7 @@ RUN_TIMEOUT = 50 * 60  # seconds Claude may take for the day
 FINISH_TIMEOUT = 15 * 60
 WIKI_TIMEOUT = 90 * 60  # the wiki's compile run: up to five pages, 15 minutes each
 CHECK_TIMEOUT = 120
+MAX_DAYS_BACK = 90  # the layer's retention for events: an older day has nothing to read
 DAYS = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
 
 
@@ -436,6 +437,7 @@ def run(db, day=None, force=False, post=True):
     s = settings(db)
     folder = notes_dir(s)
     day = day or workday(s)
+    check_day(day)
     if not force and db.execute("SELECT 1 FROM eod_runs WHERE day = ? AND kind = 'run' AND status = 'ok'",
                                 (day,)).fetchone():
         return {"day": day, "status": "skipped", "detail": f"{day} already ran. Use --force to run it again."}
@@ -475,6 +477,18 @@ def run(db, day=None, force=False, post=True):
     return {"day": day, "status": status, "detail": detail, "review": posted}
 
 
+def check_day(day):
+    """Refuses a day that isn't a date, is in the future, or is older than the layer keeps (a mistyped year)."""
+    try:
+        when = date.fromisoformat(day)
+    except ValueError:
+        raise EodError(f"{day} isn't a date. Give it as YYYY-MM-DD, e.g. --day 2026-11-27.") from None
+    if when > date.today():
+        raise EodError(f"{day} is in the future.")
+    if when < date.today() - timedelta(days=MAX_DAYS_BACK):
+        raise EodError(f"{day} is more than {MAX_DAYS_BACK} days ago: the layer keeps nothing that old. Is the year right?")
+
+
 def days_between(s, start, end):
     """The workdays (my --days) from start to end, both included, oldest first."""
     try:
@@ -485,6 +499,7 @@ def days_between(s, start, end):
         raise EodError(f"--from {start} is after --to {end}.")
     if last > date.today():
         raise EodError(f"--to {end} is in the future.")
+    check_day(start)
     days = weekdays(s["days"])
     return [(first + timedelta(n)).isoformat() for n in range((last - first).days + 1)
             if (first + timedelta(n)).weekday() in days]

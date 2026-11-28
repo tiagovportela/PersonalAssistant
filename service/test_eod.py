@@ -568,6 +568,8 @@ def main():
     first_run = db.execute("SELECT MAX(id) FROM eod_runs").fetchone()[0]
     reviews = db.execute("SELECT COUNT(*) FROM review_batches").fetchone()[0]
     seen = []
+    # The fixed days below must stay within reach as the calendar moves on; 2016 stays out of it.
+    eod.MAX_DAYS_BACK = max(eod.MAX_DAYS_BACK, (date.today() - date(2026, 11, 1)).days + 30)
     ranged = eod.run_range(db, "2026-11-13", "2026-11-17", each=seen.append)
     check("a range runs each workday oldest first, skipping the weekend, and shows each as it ends",
           [r["day"] for r in ranged["days"]] == ["2026-11-13", "2026-11-16", "2026-11-17"] and seen == ranged["days"]
@@ -585,6 +587,14 @@ def main():
         except eod.EodError:
             pass
     check("a range that's backwards, not a date, or in the future is refused", True)
+    for bad in ("2016-11-27", "2999-01-01", "27-11-2026"):
+        try:
+            eod.run(db, bad)
+            check("a run for a mistyped day (years ago, in the future, not a date) is refused before anything runs", False)
+        except eod.EodError:
+            pass
+    check("a run for a mistyped day (years ago, in the future, not a date) is refused before anything runs",
+          not db.execute("SELECT 1 FROM eod_runs WHERE day IN ('2016-11-27', '2999-01-01')").fetchone())
     os.environ["FAKE_CLAUDE_FAIL"] = "1"
     failed = eod.run(db, "2026-11-20")
     del os.environ["FAKE_CLAUDE_FAIL"]
