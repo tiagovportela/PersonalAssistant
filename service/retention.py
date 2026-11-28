@@ -96,6 +96,7 @@ def run(store_path, now=None):
                 counts["searches"] = db.execute("DELETE FROM search_log WHERE at < ?", (before,)).rowcount
             import eval_numbers  # here: the evaluation's frozen copies follow the same rule
             counts["eval_snapshots"] = eval_numbers.expire_snapshots(now)
+            counts["eval_runs"] = eval_numbers.expire_runs(now)
             counts["unused_evidence"] = db.execute(
                 "DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)").rowcount
             counts["unused_references"] = db.execute(

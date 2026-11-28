@@ -161,10 +161,15 @@ def numbers_command(args):
         model = args.model or (settings["model"] if settings else None)
         print(f"Asking Claude {len(picked)} questions over {store_path.name}" + (f", with {model}" if model else "")
               + ". Each is a Claude run.", flush=True)
-        answered = eval_numbers.run_claude(store_path, picked, claude, model,
-                                           each=lambda r: print(f"  {'ok  ' if r['ok'] else 'WRONG'} {r['id']}: "
-                                                                f"{r['got']} (SQL {r['answer']})" + (f" [{r['error']}]" if r.get('error') else ""),
-                                                                flush=True))
+        def show(r):
+            print(f"  {'ok  ' if r['ok'] else 'WRONG'} {r['id']}: {r['got']} (SQL {r['answer']})"
+                  + (f" [{r['error']}]" if r.get("error") else ""), flush=True)
+            if not r["ok"]:
+                print("        tools: " + (", ".join(f"{c['tool']}({json.dumps(c['args'], ensure_ascii=False)})"
+                                                   for c in r["calls"]) or "none"))
+                last = [line for line in r["reply"].strip().splitlines() if line.strip()][-2:]
+                print("        reply ends: " + " | ".join(line.strip()[:160] for line in last))
+        answered = eval_numbers.run_claude(store_path, picked, claude, model, each=show)
         s = eval_numbers.summarise(answered)
         cost = sum(r["cost_usd"] or 0 for r in answered)
         eval_numbers.save("claude", source, answered, {"model": model})
