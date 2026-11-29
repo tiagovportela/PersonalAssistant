@@ -74,3 +74,5 @@ Schema 11 (`docs/sota_plan.md`, step 1) adds `run_records`: what each end-of-day
 Schema 12 (`docs/sota_plan.md`, step 2) adds `claim_checks`: the checker's verdict on a claim at a version (supported, partly, not supported, can't tell), what it said before the quote check, the quote, whether code found it in the evidence, and whether the evidence was local, online, mixed or none. Verdicts go with their claim. `run_records` is rebuilt to allow checker runs (kind `check`).
 
 Schema 13 adds `why` to `claim_checks`: the checker's one-sentence reason, shown by `pwi check report --show`.
+
+Schema 14 adds `quote` to `evidence`: the passage of the item that says what the claim says, at most 300 characters, redacted. For online items it's the only content the layer keeps; it goes with its evidence.

@@ -36,6 +36,11 @@ When you're done, the layer posts the unconfirmed claims to my direct message wi
    - A commitment has `owner` (who must do it: `me`, or the person's email) and `counterparty` (who it's promised to: the person's email, or `me`), and `due_at` when there's a deadline.
    - A request to me that I haven't accepted isn't a commitment: list it under *Needs your attention*.
    - Never save a claim on a page visit or a window title alone, and never without evidence.
+   - **One fact per claim.** A decision, a commitment, a blocker or a fact: if a sentence holds several, save the one that matters, or several claims. Leave out hashes, times, PR numbers and names unless they're the point and the evidence shows them.
+   - **Only what the evidence shows.** Write *done*, *merged*, *shown*, *sent* or *announced* only when the evidence shows it happened; a draft, a plan or a commit that prepares it is a plan, and the claim says so.
+   - **Nothing you inferred.** If you're connecting dots, or a source says it's a guess, don't save it as a fact; mention it in the notes instead.
+   - **Still true at the end of the day.** Before saving a blocker or open work, check whether the same session or day resolved it.
+   - **Quote the evidence.** For each piece of evidence, give `quote`: the passage that says it, word for word, at most 300 characters. Always for mail, chat and documents, whose content the layer doesn't keep; for a session, the lines that say it.
    - Prefer fewer, meaningful claims: at most 25 today.
 6. **Write the notes**, as described below.
 7. **Reply** in a few lines: the notes written, how many claims and session notes you saved, and the connectors you checked or couldn't use. That reply goes to the layer's log; I read the notes.

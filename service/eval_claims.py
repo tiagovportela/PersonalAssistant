@@ -77,7 +77,7 @@ def to_label(db, limit, seed=None):
 def evidence_lines(db, claim):
     """The evidence as I'd read it: what each item says, never the claim's label or status."""
     lines = []
-    for e in db.execute("SELECT ev.event_id, ev.artifact_id, ev.expired_at, a.title AS a_title, a.url, a.kind AS a_kind,"
+    for e in db.execute("SELECT ev.event_id, ev.artifact_id, ev.expired_at, ev.quote, a.title AS a_title, a.url, a.kind AS a_kind,"
                         " e.type, e.title, e.payload, e.local_day FROM claim_evidence ce JOIN evidence ev ON ev.id = ce.evidence_id"
                         " LEFT JOIN artifacts a ON a.id = ev.artifact_id LEFT JOIN events_for_claude e ON e.id = ev.event_id"
                         " WHERE ce.claim_id = ? AND ce.version = ?", (claim["id"], claim["version"])):
@@ -87,7 +87,8 @@ def evidence_lines(db, claim):
                 body = (json.loads(e["payload"] or "{}").get("body") or "").strip()
             lines.append(f"{e['local_day']}  {e['type']}: {e['title'] or ''}" + (f"\n      {body[:400]}" if body else ""))
         elif e["artifact_id"]:
-            lines.append(f"{e['a_kind'] or 'online'}: {e['a_title'] or e['artifact_id']}" + (f"  {e['url']}" if e["url"] else ""))
+            lines.append(f"{e['a_kind'] or 'online'}: {e['a_title'] or e['artifact_id']}" + (f"  {e['url']}" if e["url"] else "")
+                         + (f"\n      “{e['quote']}”" if e["quote"] else ""))
         elif e["expired_at"]:
             lines.append(f"(evidence expired on {e['expired_at'][:10]})")
     return lines or ["(no evidence the layer can show)"]

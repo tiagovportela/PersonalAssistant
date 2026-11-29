@@ -86,6 +86,22 @@ def main():
     claim(db, "clm_inv", "Invented claim about billing", "git:commit:c1")
     claim(db, "clm_mail", "Ana will send the VAT notes", artifact="gmail:m1", kind="commitment")
     claim(db, "clm_unk", "Something the commit doesn't say", "git:commit:c1")
+    sessions = TMP / "sessions"
+    sessions.mkdir()
+    lines = [{"type": "user", "timestamp": "2026-11-11T10:00:00Z", "message": {"role": "user", "content":
+              "This session is being continued from a previous conversation that ran out of context. Summary: lots"}},
+             *({"type": "user", "timestamp": "2026-11-11T10:01:00Z", "message": {"role": "user", "content": f"unrelated chat {n} " + "x" * 900}}
+               for n in range(12)),
+             {"type": "user", "timestamp": "2026-11-11T11:00:00Z", "message": {"role": "user", "content":
+              "Decide: the patients table stays empty until DS sends the PatientID file <system-reminder>noise</system-reminder>"}}]
+    (sessions / "s1.jsonl").write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+    db.execute(store.UPSERT_EVENT, {"id": "claude_code:session:s1", "source_id": 1, "type": "claude_code.session", "actor": "me",
+                                    "project_id": "alpha", "occurred_at": NOW, "utc_offset_min": 0, "ended_at": NOW,
+                                    "observed_at": NOW, "title": "Patient metadata", "payload": "{}",
+                                    "payload_ref": str(sessions / "s1.jsonl"), "content_hash": "s1"})
+    claim(db, "clm_ses", "The patients table stays empty until DS sends the PatientID file", "claude_code:session:s1")
+    claim(db, "clm_quo", "Nelson asked to fix the IRYCIS spelling everywhere but the iLoF ID", artifact="chat:m2", kind="fact")
+    db.execute("UPDATE evidence SET quote = 'corrige-se em todo o lado menos o ilof id' WHERE artifact_id = 'chat:m2'")
 
     # the packet
     p = checker.packet(db, db.execute("SELECT * FROM claims_for_claude WHERE id = 'clm_ok'").fetchone())
@@ -95,6 +111,13 @@ def main():
     mail = checker.packet(db, db.execute("SELECT * FROM claims_for_claude WHERE id = 'clm_mail'").fetchone())
     check("online evidence is only its title and link, and says the layer keeps no content",
           mail["evidence"] == "online" and "content not kept" in mail["text"])
+    ses = checker.packet(db, db.execute("SELECT * FROM claims_for_claude WHERE id = 'clm_ses'").fetchone())
+    check("from a session, the checker gets the turns that bear on the claim, not its start or its system notices",
+          "stays empty until DS sends the PatientID file" in ses["text"] and "being continued" not in ses["text"]
+          and "noise" not in ses["text"] and "unrelated chat 0" not in ses["text"] and len(ses["text"]) < 12000)
+    quo = checker.packet(db, db.execute("SELECT * FROM claims_for_claude WHERE id = 'clm_quo'").fetchone())
+    check("an online item with a quote is readable: the checker gets the quote, and the claim is checked",
+          quo["evidence"] == "mixed" and "corrige-se em todo o lado" in quo["text"])
     check("a quote counts only when it's in the evidence, ignoring case, spacing and quote marks",
           checker.quote_found("Retry  FAILED invoices", "we retry failed invoices three times")
           and not checker.quote_found("retry failed payments", "we retry failed invoices")

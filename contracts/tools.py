@@ -39,7 +39,7 @@ ARTIFACT_KINDS = ["branch", "file", "pull_request", "release", "work_item",
 
 # One piece of evidence: a local event the layer returned, or an online item Claude read
 # through a connector. One flat shape, because Desktop drops oneOf; validate.py checks
-# which fields go together. Online evidence stores only the reference, never the content.
+# which fields go together. Online evidence stores the reference and a quote of at most 300 characters, never more.
 EVIDENCE_ITEM = {
     "type": "object",
     "properties": {
@@ -56,6 +56,11 @@ EVIDENCE_ITEM = {
         "source_version": {"type": "string",
                            "description": "Online evidence: the revision or last-edited time you saw, if shown."},
         "locator": {"type": "string", "description": "Optional finer pointer, e.g. a message id in a thread."},
+        "quote": {"type": "string", "maxLength": 300,
+                  "description": "The passage of this item that says what the claim says, copied word for word, at "
+                                 "most 300 characters. Give it for every online item: the layer keeps no other content "
+                                 "of mail, chat or documents, so without it the claim can't be checked later. Optional "
+                                 "for local events. It's redacted and deleted with the claim."},
     },
     "required": [],
     "additionalProperties": False,

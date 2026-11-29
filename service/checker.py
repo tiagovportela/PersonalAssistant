@@ -27,6 +27,7 @@ import unicodedata
 from contextlib import closing
 from pathlib import Path
 
+import contradictions
 import eod
 import eval_claims
 from clean import clean_text
@@ -83,20 +84,58 @@ def set_model(db, model):
     return model
 
 
-def session_text(path, offset):
+SESSION_CHARS = 9000  # per session: the turns that bear on the claim
+CONTINUED = re.compile(r"^\s*This session is being continued from a previous conversation", re.I)
+NOTICE = re.compile(r"<(system-reminder|tools-used-before-summary)>.*?(</\1>|\Z)", re.S)
+
+
+def session_text(path, offset, about="", quote=None):
+    """The parts of a session that bear on the claim. A whole session is far longer than the checker needs, and its
+    start is often a continuation summary and system notices, not the work; so notices are dropped, continuation
+    summaries are skipped, and the turns sharing the most words with the claim (or holding the quote) are kept, in
+    their order, up to SESSION_CHARS."""
     try:
         turns = reads.session_turns(path, offset)
     except OSError:
         return None
-    text = "\n".join(f"[{t['role']}] {t['text']}" for t in turns)
-    return text[:EVIDENCE_CHARS] + (" […cut]" if len(text) > EVIDENCE_CHARS else "")
+    kept = []
+    for t in turns:
+        text = NOTICE.sub("", t["text"]).strip()
+        if text and not CONTINUED.match(text):
+            kept.append((t["role"], text))
+    if not kept:
+        return ""
+    wanted = contradictions.key_terms(about)
+    needle = fold(quote) if quote else None
+
+    def score(text):
+        if needle and needle in fold(text):
+            return 1000
+        return len(wanted & contradictions.key_terms(text))
+
+    order = sorted(range(len(kept)), key=lambda i: (-score(kept[i][1]), i))
+    chosen, used = set(), 0
+    for i in order:
+        if used >= SESSION_CHARS or (chosen and score(kept[i][1]) == 0):
+            break
+        chosen.add(i)
+        used += len(kept[i][1])
+    lines, last = [], None
+    for i in sorted(chosen):
+        if last is not None and i != last + 1:
+            lines.append("[…]")
+        lines.append(f"[{kept[i][0]}] {kept[i][1]}")
+        last = i
+    text = "\n".join(lines)
+    return text[:SESSION_CHARS] + (" […cut]" if len(text) > SESSION_CHARS else "")
 
 
-def evidence_items(db, claim_id, version):
-    """[(kind, text)] for each piece of evidence: 'local' with its content, 'online' with only its title and link."""
+def evidence_items(db, claim_id, version, about=""):
+    """[(kind, text)] for each piece of evidence: 'local' with its content, 'quoted' for an online item with the quote
+    Claude kept, 'online' for one with only its title and link."""
     items = []
     for e in db.execute(
-            "SELECT ev.artifact_id, a.title AS a_title, a.url, a.kind AS a_kind, e.id AS event_id, e.type, e.title,"
+            "SELECT ev.artifact_id, ev.quote, a.title AS a_title, a.url, a.kind AS a_kind, e.id AS event_id, e.type, e.title,"
             " e.payload, e.payload_ref, e.local_day, e.utc_offset_min, e.actor, e.gone_at"
             " FROM claim_evidence ce JOIN evidence ev ON ev.id = ce.evidence_id"
             " LEFT JOIN artifacts a ON a.id = ev.artifact_id LEFT JOIN events_for_claude e ON e.id = ev.event_id"
@@ -108,23 +147,34 @@ def evidence_items(db, claim_id, version):
                 body = "\n".join(x for x in (e["title"], payload.get("body"), "files: " + ", ".join(payload.get("files") or []))
                                  if x)
             elif e["type"] == "claude_code.session" and e["payload_ref"] and not e["gone_at"]:
-                body = f"session: {e['title'] or ''}\n" + (session_text(e["payload_ref"], e["utc_offset_min"]) or "")
+                body = f"session: {e['title'] or ''}\n" + (session_text(e["payload_ref"], e["utc_offset_min"], about,
+                                                                         e["quote"]) or "")
             else:
                 body = e["title"] or ""
-            items.append(("local", f"{head}\n{body[:EVIDENCE_CHARS]}"))
+            limit = SESSION_CHARS if e["type"] == "claude_code.session" else EVIDENCE_CHARS
+            items.append(("local", f"{head}\n{body[:limit]}" + (f"\nquoted: {e['quote']}" if e["quote"] else "")))
         elif e["artifact_id"]:
-            items.append(("online", f"{e['a_kind'] or 'online item'}: {e['a_title'] or e['artifact_id']}"
-                                    + (f" <{e['url']}>" if e["url"] else "") + " (content not kept by the layer)"))
+            name = f"{e['a_kind'] or 'online item'}: {e['a_title'] or e['artifact_id']}" + (f" <{e['url']}>" if e["url"] else "")
+            if e["quote"]:
+                items.append(("quoted", f"{name}\nquoted from it: {e['quote']}"))
+            else:
+                items.append(("online", name + " (content not kept by the layer)"))
     return items
 
 
 def kind_of(items):
+    """What the checker can read: 'local' (events only), 'mixed' (online items too, some quoted or none needed),
+    'online' (only online items without a quote: nothing to read), or 'none'."""
     kinds = {k for k, _ in items}
-    return "none" if not kinds else "mixed" if len(kinds) > 1 else kinds.pop()
+    if not kinds:
+        return "none"
+    if kinds == {"online"}:
+        return "online"
+    return "local" if kinds == {"local"} else "mixed"
 
 
 def packet(db, claim):
-    items = evidence_items(db, claim["id"], claim["version"])
+    items = evidence_items(db, claim["id"], claim["version"], claim["text"])
     facts = ", ".join(f"{k}: {claim[k]}" for k in ("project_id", "about_day", "owner", "counterparty", "due_at") if claim[k])
     text = "\n".join([f'<claim id="{claim["id"]}" type="{claim["type"]}">', claim["text"], f"({facts})" if facts else "",
                       *(f'<evidence n="{n}" kind="{k}">\n{t}\n</evidence>' for n, (k, t) in enumerate(items, 1)),
@@ -345,7 +395,7 @@ def disagreements(db, model=None):
             continue
         found.append({"claim_id": key[0], "type": claim["type"], "text": claim["text"], "mine": mine,
                       "checker": r["verdict"], "said": r["said"], "quote": r["quote"], "quote_found": bool(r["quote_found"]),
-                      "why": r["why"], "evidence": [t for _, t in evidence_items(db, key[0], key[1])]})
+                      "why": r["why"], "evidence": [t for _, t in evidence_items(db, key[0], key[1], claim["text"])]})
     order = {"not_supported": 0, "cant_tell": 1, "partly": 2, "supported": 3}
     return sorted(found, key=lambda d: (order.get(d["checker"], 9), d["claim_id"]))
 

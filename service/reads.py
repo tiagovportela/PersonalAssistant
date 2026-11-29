@@ -152,7 +152,7 @@ def evidence_list(db, claim_id, version):
     for r in rows:
         item = {"evidence_id": r["id"], "event_id": r["event_id"], "artifact_id": r["artifact_id"],
                 "artifact_kind": r["artifact_kind"], "title": r["title"], "url": r["url"],
-                "read_at": r["read_at"], "expired_at": r["expired_at"]}
+                "read_at": r["read_at"], "expired_at": r["expired_at"], "quote": r["quote"]}
         items.append({k: v for k, v in item.items() if v is not None})
     return items
 

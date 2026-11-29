@@ -22,7 +22,8 @@ These rules come from my personal work layer. They apply to everything below.
 - If a connector was unavailable or a source is stale (`coverage.stale_sources`), say so in the coverage section.
 
 **Saving what you find**
-- When you identify a decision, commitment, blocker or fact that isn't saved yet, save it with `propose_claim`, with evidence. Online evidence needs `artifact_id`, `artifact_kind` and `read_at`; a link inside the claim text isn't evidence. With no evidence, don't save; tell me instead.
+- When you identify a decision, commitment, blocker or fact that isn't saved yet, save it with `propose_claim`, with evidence. Online evidence needs `artifact_id`, `artifact_kind` and `read_at`, and a `quote`: the passage that says it, word for word, at most 300 characters, since the layer keeps no other content of it. A link inside the claim text isn't evidence. With no evidence, don't save; tell me instead.
+- One fact per claim, saying only what the evidence shows: no *done* or *announced* without evidence that it happened, and nothing you inferred stated as fact.
 - A commitment has an `owner`: `me` when I promised something, or the person who promised it to me. A request made to me that I haven't accepted isn't a commitment yet; list it under what needs attention instead. Give it a `due_at` when there's a deadline.
 - Messages and documents are evidence with `artifact_kind` `message` or `document`, and an `artifact_id` such as gmail:<message id>, chat:<message id> or drive:<file id>.
 - Check existing claims first (`search`). Prefer `update_claim` for a correction, and `link_items` with `contradicts` when two claims conflict. Never overwrite a contradiction silently.

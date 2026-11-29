@@ -116,6 +116,9 @@ def check_evidence(item, path, errors):
     else:
         errors.append(f"{path} needs either event_id (from a read tool) or artifact_id "
                       "(for something read through a connector).")
+    quote = item.get("quote")
+    if quote is not None and (not isinstance(quote, str) or not quote.strip() or len(quote) > 300):
+        errors.append(f"{path}.quote must be the passage itself, word for word, at most 300 characters.")
 
 
 def check_get_wiki_page(args, errors):
