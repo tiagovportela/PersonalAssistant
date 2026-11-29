@@ -102,8 +102,8 @@ def main():
             check("tools/list serves contracts/tools.py exactly", rpc("tools/list")["result"]["tools"] == TOOLS)
 
             got = call("get_instructions", {"experience": "daily_briefing"})
-            check("get_instructions returns the template and shared rules, not wrapped as data",
-                  text_of(got) == instructions("daily_briefing") and got["result"]["isError"] is False)
+            check("get_instructions returns the template, shared rules and definitions, not wrapped as data",
+                  text_of(got) == instructions("daily_briefing", (HERE.parent / "contracts" / "definitions.md").read_text()) and got["result"]["isError"] is False)
 
             missing = call("propose_claim", {"type": "decision", "text": "We use SQLite."})
             check("a claim without evidence is rejected with a retry hint",
@@ -144,7 +144,7 @@ def main():
             prompt = rpc("prompts/get", {"name": "weekly_review"})["result"]
             check("the experiences (the brief's six, and the wiki) are also served as prompts, with the same text",
                   [p["name"] for p in prompts] == EXPERIENCES and len(EXPERIENCES) == 7
-                  and prompt["messages"][0]["content"]["text"] == instructions("weekly_review"))
+                  and prompt["messages"][0]["content"]["text"] == instructions("weekly_review", (HERE.parent / "contracts" / "definitions.md").read_text()))
             check("unknown prompt and unknown tool are JSON-RPC errors",
                   rpc("prompts/get", {"name": "nope"})["error"]["code"] == -32602
                   and call("delete_claim")["error"]["code"] == -32602)

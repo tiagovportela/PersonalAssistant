@@ -19,6 +19,7 @@ import search_log
 import store
 from chat import CHAT_READS
 from clean import clean, removed
+import definitions
 from reads import CONNECTOR_NAMES, READS
 from repos import REPO_READS
 from wiki import WIKI_READS, WIKI_WRITES
@@ -207,7 +208,7 @@ class Layer:
             if name not in EXPERIENCES:
                 raise RpcError(-32602, f"Unknown prompt: {name}")
             return {"description": next(p["title"] for p in PROMPTS if p["name"] == name),
-                    "messages": prompt_messages(name)}
+                    "messages": prompt_messages(name, definitions.text())}
         raise RpcError(-32601, f"Method not found: {method}")
 
     def call_tool(self, name, args):
@@ -219,7 +220,7 @@ class Layer:
             return text_result(error_text(name, errors), is_error=True)
         if name == "get_instructions":
             # The layer's own templates: served as instructions, not wrapped as data.
-            return text_result(instructions(args["experience"]))
+            return text_result(instructions(args["experience"], definitions.text()))
         hidden = {}
         if name in WRITES:
             # Hidden text never gets saved: it's taken out of what Claude sends before any check or write.
