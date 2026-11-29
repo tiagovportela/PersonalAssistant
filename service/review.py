@@ -295,6 +295,9 @@ def refresh(db, app):
         items = db.execute("SELECT * FROM review_items WHERE message = ? ORDER BY position", (m["name"],)).fetchall()
         if items:
             app.update(m["name"], card(db, batch, items), "cardsV2")
+        else:  # every claim on it was deleted in the frontend: the card must not keep their text
+            app.update(m["name"], {"cardsV2": [{"cardId": "deleted", "card": {"sections": [{"widgets": [
+                {"textParagraph": {"text": "<i>Deleted.</i>"}}]}]}}]}, "cardsV2")
         db.execute("UPDATE review_messages SET stale = 0 WHERE name = ?", (m["name"],))
 
 

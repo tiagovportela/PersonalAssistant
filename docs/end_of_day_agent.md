@@ -42,6 +42,8 @@ The run is in `dontAsk` mode: anything not on the list is denied instead of wait
 
 The finish run gets only `get_day` and `Edit` inside that day's folder.
 
+**A fixed tool list.** `pwi eod check --accept` records the connector tools allowed today. From then on a connector tool that isn't on the list is denied, by the run's allow list and by the hook, whatever its name says, and the run's record names it. Claude Code reports tools by name only, so a changed description of an accepted tool isn't seen.
+
 **The model.** `pwi eod model ID` pins the model for the run, the finish run and the wiki's compile run. Without a pin they use Claude Code's default. Each run's record (`run_records`) keeps the pin, the models that answered, Claude Code's version, the installed commit with a hash of the prompt, turns, tokens, cost, the tools denied and how it ended; never what Claude read or wrote.
 
 **Claims it saves.** One fact per claim; *done*, *merged* or *announced* only when the evidence shows it; nothing inferred saved as fact; a blocker only if still open at the end of the day; and a `quote` beside each piece of evidence (always for mail, chat and documents), the passage that says it, at most 300 characters. The checker (`pwi check`) reads those quotes.

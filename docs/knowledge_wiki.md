@@ -79,7 +79,7 @@ A compiled section is a list of blocks: **statements** (a sentence or a bullet) 
 | `commit` + `repo` (+ `path`) | a commit, or a file at that commit. Survives event retention as long as the repository has it. |
 | `page` (+ `section`) | another wiki page. A page is a link, not evidence: every statement also cites a claim, an event or a commit. |
 
-A statement's **label** is worked out at read time from its citations, best first:
+A statement's **label** is worked out at read time from its citations. Since 29 November 2026 the weakest citation sets it (it was the best), so a statement can't read verified while part of it rests on something I never confirmed. In order of strength:
 
 1. `verified`: it cites a verified claim, or my notes;
 2. `repo`: it cites a file or commit (backed by a source, but not confirmed by me);
@@ -534,7 +534,7 @@ After two weeks of real use, a wiki check, like the 5-day evaluation:
 - **Size budgets.** The 600-character, 40-statement and 12,000-character budgets, to tune after the first compile.
 - **Bilingual key terms.** Whether they cut search misses enough, measured by the misses themselves.
 - **Cost of a compile run** per page on the Team account, and whether 5 pages a run is the right cap.
-- **Labels.** Whether best-of-citations is the right label rule, or the weakest citation should win.
+- **Labels.** Settled: the weakest citation wins (`docs/sota_plan.md`, step 2).
 - **Diagram layout: checked on samples of every type.** Layered layout with each top-level group laid out as its own block side by side, so a group's box never covers another group's nodes; two-way edges drawn apart; labels with a halo. Graphviz hasn't been needed. Text widths are estimated, so labels are wrapped and capped at 60 characters. Large diagrams scroll inside their frame rather than zoom.
 - **Diagram types.** Whether seven types cover what agents want to draw, or some agents keep forcing a diagram into the wrong type.
 - **Images in tool results.** That Claude Desktop's Linux beta and headless Claude Code both pass MCP image results to the model. Until now every result was one text block, so this is a new convention for the layer's results. `rsvg-convert` is optional and still needs its third-party review (brief §10) before it's installed on the laptop; without it, agents get the layout warnings and no previews.

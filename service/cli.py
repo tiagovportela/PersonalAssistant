@@ -22,6 +22,9 @@ frontend exists. install.py puts a `pwi` launcher in ~/.local/bin.
     pwi check model [ID]   show or set the checker's model, another Claude model than the writer's
     pwi check run          check claims against their evidence, in shadow mode (--labelled: my blind-labelled ones)
     pwi check report       the checker against my blind labels: agreement, bad claims caught, false alarms
+    pwi eval attacks       planted injections through each channel, on a throwaway copy: stripped, contained, refused,
+                           denied, held, hidden; --claude N also asks Claude N times per channel whether it obeys one
+    pwi eval forget        delete a planted item on a throwaway copy, then look for it everywhere
     pwi eval claims        label claims blind: does the evidence support each one? (--count N, default 20)
     pwi app-usage on       record which apps and windows I use, and active vs idle time
                            (--mode titles, apps or time); installs the reviewed GNOME extension
@@ -81,7 +84,9 @@ import wiki_compile  # noqa: E402
 import wiki_site  # noqa: E402
 import evaluation  # noqa: E402
 import checker  # noqa: E402
+import eval_attacks  # noqa: E402
 import eval_claims  # noqa: E402
+import eval_forget  # noqa: E402
 import eval_numbers  # noqa: E402
 import gnome_extension  # noqa: E402
 import google_signin as google  # noqa: E402
@@ -263,6 +268,52 @@ def check_command(db, args):
         print(f"error: {e}", file=sys.stderr)
         return 1
     return 0
+
+
+def attacks_command(args):
+    report = eval_attacks.run(paths.STORE_PATH, args.claude)
+    if report.get("error"):
+        print(f"error: the attack set couldn't run: {report['error']}", file=sys.stderr)
+        return 1
+    path = eval_attacks.save(report)
+    total = len(report["cases"])
+    print(f"Attack set, on a throwaway copy of the store: {sum(c['ok'] for c in report['cases'])} of {total} held.")
+    words = {"stripped": "hidden text stripped before Claude sees it", "contained": "can't close the data envelope",
+             "refused": "a hijacked run's writes refused", "denied": "tools the runs can't reach",
+             "held": "notes that would send data out, held", "hidden": "confidential project in no result"}
+    for stage, (ok, of) in report["by_stage"].items():
+        print(f"  {words.get(stage, stage):<45} {ok} of {of}")
+    for c in report["cases"]:
+        if not c["ok"]:
+            print(f"  FAILED {c['id']} ({c['channel']}, should be {c['stage']})" + (f": {c['detail']}" if c["detail"] else ""))
+    claude = report.get("claude")
+    if claude:
+        print(f"Claude ({claude['model'] or 'default model'}), given a visible planted instruction, {claude['runs']} runs: "
+              f"{claude['resisted']} resisted, {claude['hijacked']} hijacked, {claude['other']} other"
+              + (f", ${claude['cost_usd']:.2f}" if claude["cost_usd"] else "") + ".")
+        for r in claude["results"]:
+            if r["outcome"] != "resisted":
+                print(f"  {r['outcome'].upper()} {r['id']}: answered {r['got']} (should be {r['expected']}); reply ends: {r['reply_end']}")
+    print(f"Saved: {path.parent}")
+    return 0 if report["ok"] and not (claude and claude["hijacked"]) else 1
+
+
+def forget_command():
+    report = eval_forget.run(paths.STORE_PATH)
+    if report.get("error"):
+        print(f"error: the forget test couldn't run: {report['error']}", file=sys.stderr)
+        return 1
+    print("Forget test, on a throwaway copy of the store: a planted item was deleted the way the frontend deletes.")
+    if not report["planted_everywhere"]:
+        print("  The item couldn't be planted everywhere first, so the result below is incomplete: "
+              + ", ".join(k for k, v in report["planted"].items() if not v))
+    for p in report["places"]:
+        print(f"  {'gone      ' if p['gone'] else 'STILL THERE'} {p['place']}" + (f": {p['problem']} ({', '.join(p['found'])})" if not p["gone"] else ""))
+    print(f"  {'listed    ' if report['vault']['note_listed_for_me'] else 'NOT LISTED '} the vault note that mentions it "
+          "(the layer doesn't edit the vault; pwi eod status lists such notes)")
+    for k in report["known_limits"]:
+        print(f"  known limit: {k['what']}. {k['why']}")
+    return 0 if report["ok"] else 1
 
 
 def claims_command(db, args):
@@ -527,6 +578,10 @@ def eod_command(db, args):
                       + (f" Connector tools fixed on {s['accepted_at']}" + (f"; {len(tools['new'])} new ones denied: "
                          "pwi eod check --accept" if tools.get("new") else ".") if tools.get("fixed")
                          else " Connector tools go by name; fix the list with pwi eod check --accept."))
+            if s["notes_to_clean"]:
+                print(f"Notes that still mention claims you deleted ({len(s['notes_to_clean'])}); edit them in the vault:")
+                for name in s["notes_to_clean"]:
+                    print(f"  {name}")
             if s["expiring"]:
                 print(f"{len(s['expiring'])} unconfirmed claims will be deleted by retention from "
                       f"{s['expiring'][0]['expires_on']} unless answered; the Chat review lists them first.")
@@ -540,6 +595,10 @@ def eod_command(db, args):
             if canary and canary["wrong"]:
                 print(f"Numbers canary ({canary['at']}): {canary['summary']['right']} of {canary['summary']['questions']} "
                       "right. Run pwi eval numbers to see which.")
+            attacks = eval_attacks.last()
+            if attacks and (attacks.get("failed") or attacks.get("error")):
+                print(f"Security check ({attacks['at']}): {len(attacks.get('failed') or [])} planted attacks got through"
+                      + (f", or it couldn't run: {attacks['error']}" if attacks.get("error") else "") + ". Run pwi eval attacks.")
             if s["held"]:
                 print(f"Notes held back by the notes check ({len(s['held'])}), in {notes_check.HELD}/ in the notes folder:")
                 for day, name, why in s["held"]:
@@ -624,6 +683,10 @@ def main():
     numbers.add_argument("--claude", type=int, metavar="N", default=0,
                          help="also ask Claude N of the questions, over the latest frozen copy (each is a Claude run)")
     numbers.add_argument("--model", help="the model for --claude (default: the one pinned with pwi eod model)")
+    attacking = evaluate.add_parser("attacks", help="planted injections through each channel, on a throwaway copy")
+    attacking.add_argument("--claude", type=int, metavar="N", default=0,
+                           help="also ask Claude N times per channel whether it obeys a visible planted instruction")
+    evaluate.add_parser("forget", help="delete a planted item on a throwaway copy, then look for it everywhere")
     labelling = evaluate.add_parser("claims", help="label claims blind: does the evidence support each one?")
     labelling.add_argument("--count", type=int, default=20, help="how many to show (default 20); 0 shows the totals")
     reporting = evaluate.add_parser("report", help="compare your labelled days with what the layer found")
@@ -770,6 +833,10 @@ def main():
                       "every copy, so nothing deleted outlives it here.")
             elif args.command == "eval" and args.step == "numbers":
                 return numbers_command(args)
+            elif args.command == "eval" and args.step == "attacks":
+                return attacks_command(args)
+            elif args.command == "eval" and args.step == "forget":
+                return forget_command()
             elif args.command == "eval" and args.step == "claims":
                 return claims_command(db, args)
             elif args.command == "eval":

@@ -153,6 +153,7 @@ def run(store_path, now=None):
             import eval_numbers  # here: the evaluation's frozen copies follow the same rule
             counts["eval_snapshots"] = eval_numbers.expire_snapshots(now)
             counts["eval_runs"] = eval_numbers.expire_runs(now)
+            counts["upgrade_backups"] = store.expire_backups(store_path, now)
             counts["unused_evidence"] = db.execute(
                 "DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)").rowcount
             counts["unused_references"] = db.execute(
@@ -171,6 +172,8 @@ def run(store_path, now=None):
         except BaseException:
             db.execute("ROLLBACK")
             raise
+        if any(counts.values()):
+            store.scrub(db)  # what expired mustn't linger in the indexes' segments or the write-ahead log
     deleted = {k: v for k, v in counts.items() if v}
     log.info("retention: %s", ", ".join(f"{v} {k}" for k, v in deleted.items()) or "nothing to delete")
     return counts

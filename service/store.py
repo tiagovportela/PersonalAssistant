@@ -59,7 +59,45 @@ def connect(path):
     db = sqlite3.connect(path, isolation_level=None, timeout=5)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")  # SQLite doesn't remember it per database
+    # A deleted row's bytes are overwritten with zeros, not left in the file's free pages: deleted means gone.
+    db.execute("PRAGMA secure_delete = ON")
     return db
+
+
+FTS_TABLES = ("events_fts", "claims_fts", "artifacts_fts", "wiki_fts", "wiki_pages_fts")
+
+
+def scrub(db):
+    """After a delete: what was deleted must not linger where SQLite keeps old bytes. The search indexes are merged,
+    which drops the words of deleted rows from their segments, and the write-ahead log, which still holds the pages
+    as they were before, is folded into the file and emptied. Call it outside a transaction."""
+    for table in FTS_TABLES:
+        db.execute(f"INSERT INTO {table} ({table}) VALUES ('optimize')")
+    try:
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.OperationalError:
+        pass  # another connection is mid-read; the next scrub, or the service's next start, does it
+
+
+BACKUP_DAYS = 14  # a pre-upgrade copy is kept this long, then deleted: it holds what I've deleted since
+
+
+def backups(path):
+    path = Path(path)
+    return sorted(path.parent.glob(path.name + ".bak-v*"))
+
+
+def expire_backups(path, now=None, all_of_them=False):
+    """Deletes the copies made before schema upgrades once they're BACKUP_DAYS old, or all of them (after a delete
+    in the frontend, so a deleted item doesn't live on in a copy). Returns how many."""
+    import time
+    cutoff = (now or time.time()) - BACKUP_DAYS * 86400
+    gone = 0
+    for copy in backups(path):
+        if all_of_them or copy.stat().st_mtime < cutoff:
+            copy.unlink(missing_ok=True)
+            gone += 1
+    return gone
 
 
 def statements(script):

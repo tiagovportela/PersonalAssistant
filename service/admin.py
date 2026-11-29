@@ -403,6 +403,64 @@ def impact(db, items):
     return {"events": len(removed), "claims_deleted": len(deleted_claims), "affected_claims": affected}
 
 
+def forget_elsewhere(db, claim_ids, event_ids):
+    """Before items are deleted, what holds them outside their own rows: the Chat cards showing a claim are marked
+    for a redraw without it, searches that returned an item are removed from the log with their words, and the
+    vault's notes that mention a claim are listed for me, since only I edit the vault."""
+    import json
+    from pathlib import Path
+    for claim_id in claim_ids:
+        db.execute("UPDATE review_messages SET stale = 1 WHERE name IN (SELECT message FROM review_items"
+                   " WHERE claim_id = ? AND message IS NOT NULL)", (claim_id,))
+    keys = [("claim", c) for c in claim_ids] + [("event", e) for e in event_ids]
+    for item_type, item_id in keys:
+        db.execute("DELETE FROM search_log WHERE id IN (SELECT log_id FROM search_log_results WHERE item_type = ?"
+                   " AND item_id = ?)", (item_type, item_id))
+        # Wiki statements citing it are hidden when read; after a delete their text goes too, in every version.
+        column = "claim_id" if item_type == "claim" else "event_id"
+        db.execute(f"DELETE FROM wiki_statements WHERE seq IN (SELECT statement_seq FROM wiki_citations WHERE {column} = ?)",
+                   (item_id,))
+    vault, folder = store.setting(db, "eod.vault"), store.setting(db, "eod.folder", "Work")
+    if vault and claim_ids:
+        marks = {"^clm-" + c.removeprefix("clm_"): c for c in claim_ids}
+        pending = json.loads(store.setting(db, "forget.notes", "[]"))
+        root = Path(vault) / folder
+        for note in (sorted(root.rglob("*.md")) if root.is_dir() else []):
+            try:
+                text = note.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if any(mark in text for mark in marks):
+                name = str(note.relative_to(root))
+                if name not in pending:
+                    pending.append(name)
+        store.set_setting(db, "forget.notes", json.dumps(pending) if pending else None)
+
+
+def notes_to_clean(db):
+    """Notes that mentioned a claim I deleted and still exist with its line: for me to edit, then they drop off."""
+    import json
+    from pathlib import Path
+    vault, folder = store.setting(db, "eod.vault"), store.setting(db, "eod.folder", "Work")
+    pending = json.loads(store.setting(db, "forget.notes", "[]"))
+    if not vault or not pending:
+        return []
+    root = Path(vault) / folder
+    live = {"^clm-" + r[0].removeprefix("clm_") for r in db.execute("SELECT id FROM claims")}
+    still = []
+    for name in pending:
+        try:
+            text = (root / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        import re
+        if set(re.findall(r"\^clm-[A-Za-z0-9]+", text)) - live:
+            still.append(name)
+    if still != pending:
+        store.set_setting(db, "forget.notes", json.dumps(still) if still else None)
+    return still
+
+
 def delete(db, items, decisions):
     """Deletes events, claims or whole sources. Every affected claim needs my decision:
     keep it (its evidence shows as expired), retract it, or delete it too."""
@@ -415,6 +473,9 @@ def delete(db, items, decisions):
             raise Invalid("For each claim, choose keep, retract or delete.")
         counts = {"events": 0, "claims": 0, "sources": 0, "retracted": 0}
         to_delete = {i["id"] for i in items if i["type"] == "claim"}
+        gone_events = {i["id"] for i in items if i["type"] == "event"} | {
+            r[0] for i in items if i["type"] == "source"
+            for r in db.execute("SELECT id FROM events WHERE source_id = ?", (int(i["id"]),))}
         for claim_id, decision in (decisions or {}).items():
             if claim_id not in affected:
                 continue
@@ -432,6 +493,7 @@ def delete(db, items, decisions):
                     db.execute("INSERT INTO claim_evidence SELECT claim_id, version + 1, evidence_id FROM claim_evidence"
                                " WHERE claim_id = ? AND version = ?", (claim_id, c["version"]))
                     counts["retracted"] += 1
+        forget_elsewhere(db, to_delete, gone_events)
         for claim_id in to_delete:
             counts["claims"] += db.execute("DELETE FROM claims WHERE id = ?", (claim_id,)).rowcount
         for item in items:
@@ -441,9 +503,16 @@ def delete(db, items, decisions):
                 counts["events"] += db.execute("SELECT COUNT(*) FROM events WHERE source_id = ?", (int(item["id"]),)).fetchone()[0]
                 counts["sources"] += db.execute("DELETE FROM sources WHERE id = ?", (int(item["id"]),)).rowcount
         db.execute("DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)")
-        # Frozen copies for the evaluation would keep what I just deleted: they go too, and are made again.
+        # Online references nothing uses any more go now, not at the next retention pass.
+        db.execute("DELETE FROM artifacts WHERE id NOT IN (SELECT artifact_id FROM evidence WHERE artifact_id IS NOT NULL)"
+                   " AND id NOT IN (SELECT from_id FROM links WHERE from_type = 'artifact')"
+                   " AND id NOT IN (SELECT to_id FROM links WHERE to_type = 'artifact')")
+        # A logged search that lost a result to this delete (a reference that went with its claim) goes with its words.
+        db.execute("DELETE FROM search_log WHERE found > (SELECT COUNT(*) FROM search_log_results r WHERE r.log_id = search_log.id)")
+        # Copies would keep what I just deleted: the evaluation's frozen copies and the pre-upgrade backups go too.
         import eval_numbers
-        snapshots = eval_numbers.expire_snapshots(all_of_them=True)
+        import paths
+        snapshots = eval_numbers.expire_snapshots(all_of_them=True) + store.expire_backups(paths.STORE_PATH, all_of_them=True)
         for kind, count in counts.items():
             if count and kind != "retracted":
                 audit(db, "delete", kind.rstrip("s"), count=count)
@@ -453,7 +522,9 @@ def delete(db, items, decisions):
             audit(db, "delete", "eval_snapshot", count=snapshots)
         return counts
 
-    return transaction(db, work)
+    counts = transaction(db, work)
+    store.scrub(db)  # after the transaction: the indexes and the write-ahead log must not keep what was deleted
+    return counts
 
 
 # Confidential labels ---------------------------------------------------------

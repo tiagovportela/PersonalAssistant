@@ -629,6 +629,7 @@ def status(db):
     import retention
     return {"settings": s, "timers": all((UNIT_DIR / t).exists() for t in TIMERS), "tools": tools, "runs": runs,
             "expiring": retention.expiring(db), "accepted_at": store.setting(db, "eod.accepted_at"),
+            "notes_to_clean": __import__("admin").notes_to_clean(db),
             "held": notes_check.held(Path(s["vault"]) / s["folder"]) if s["vault"] else [],
             "waiting": waiting, "chat_app": chat_app.connected(), "review_space": review.review_space(db),
             "chat_app_error": store.setting(db, "chat_app.last_error"),
