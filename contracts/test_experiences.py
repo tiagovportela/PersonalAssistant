@@ -15,7 +15,7 @@ from tools import EXPERIENCES, TOOLS  # noqa: E402
 TOOL_NAMES = {t["name"] for t in TOOLS}
 # Tool arguments, result fields and status values the templates may name in backticks.
 KNOWN_FIELDS = {
-    "event_id", "evidence_id", "artifact_id", "artifact_kind", "read_at", "quote", "said_by", "coverage.stale_sources",
+    "event_id", "evidence_id", "artifact_id", "artifact_kind", "read_at", "quote", "said_by", "facts", "dropped_but_supported", "coverage.stale_sources",
     "due", "lookups", "online_lookups", "aging", "cursor", "days_missing_session_notes", "project", "since", "until",
     "contradicts", "supported", "retracted", "disputed",
     "connectors", "allowed", "scope", "refs", "references", "owner", "me", "due_at", "message", "document", "from_me",

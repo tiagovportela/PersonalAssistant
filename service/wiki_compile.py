@@ -138,6 +138,18 @@ def compile_pages(db, pages=None, everything=False, limit=MAX_PAGES, each=None):
             reply = str(result.get("result") or "")[:REPLY_CHARS]
             eod.record_run(db, "wiki", run_id, settings, prompt, result)
             contract = run_contract.check_wiki(before, after, result)
+            if after != before:  # what the rewrite did to the page's facts, counted by citations
+                facts = wiki.facts_of_versions(db, page["id"], before, after)
+                contract["found"]["facts"] = facts
+                detail += f"; facts: {facts['kept']} kept, {facts['added']} added, {facts['dropped']} dropped"
+                carried = wiki.status_carried(db, page["id"], before, after)
+                if carried:
+                    contract["ok"] = False
+                    contract["problems"].append(f"status kept its old words though {carried} claims on the project changed")
+                if facts["lost"]:
+                    contract["ok"] = False
+                    contract["problems"].append(f"{facts['lost']} statements left the page though their evidence stands; "
+                                                "compare the versions in the frontend, and restore the old one if they matter")
             run_contract.save(db, "wiki", run_id, contract=contract)
             if not contract["ok"]:
                 detail += "; " + run_contract.line(contract)
