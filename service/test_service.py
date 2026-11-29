@@ -25,6 +25,10 @@ from store import SCHEMA_VERSION  # noqa: E402
 from tools import EXPERIENCES, TOOLS  # noqa: E402
 
 NOW = "2026-11-02T17:00:00Z"
+CONTRACTS = HERE.parent / "contracts"
+LAYER_DEFINITIONS = (CONTRACTS / "definitions.md").read_text()  # with no source on and no file of mine, this is all
+GIT_NOTE = ("# What each collector records\n\nWritten from each collector's code. A source that isn't listed here is "
+            "turned off.\n\n" + (CONTRACTS / "collectors" / "git_repo.md").read_text())
 EVIDENCE = [{"event_id": "git:commit:abc123"}]
 
 
@@ -46,7 +50,7 @@ def data_of(reply):
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        env = {**os.environ, "XDG_RUNTIME_DIR": f"{tmp}/run", "XDG_DATA_HOME": f"{tmp}/data",
+        env = {**os.environ, "XDG_RUNTIME_DIR": f"{tmp}/run", "XDG_DATA_HOME": f"{tmp}/data", "XDG_CONFIG_HOME": f"{tmp}/config",
                "PWI_BRIDGE_WAIT": "3"}
         Path(env["XDG_RUNTIME_DIR"]).mkdir(mode=0o700)
         sock = Path(tmp) / "run" / "pwi" / "mcp.sock"
@@ -103,7 +107,7 @@ def main():
 
             got = call("get_instructions", {"experience": "daily_briefing"})
             check("get_instructions returns the template, shared rules and definitions, not wrapped as data",
-                  text_of(got) == instructions("daily_briefing", (HERE.parent / "contracts" / "definitions.md").read_text()) and got["result"]["isError"] is False)
+                  text_of(got) == instructions("daily_briefing", LAYER_DEFINITIONS) and got["result"]["isError"] is False)
 
             missing = call("propose_claim", {"type": "decision", "text": "We use SQLite."})
             check("a claim without evidence is rejected with a retry hint",
@@ -144,7 +148,7 @@ def main():
             prompt = rpc("prompts/get", {"name": "weekly_review"})["result"]
             check("the experiences (the brief's six, and the wiki) are also served as prompts, with the same text",
                   [p["name"] for p in prompts] == EXPERIENCES and len(EXPERIENCES) == 7
-                  and prompt["messages"][0]["content"]["text"] == instructions("weekly_review", (HERE.parent / "contracts" / "definitions.md").read_text()))
+                  and prompt["messages"][0]["content"]["text"] == instructions("weekly_review", LAYER_DEFINITIONS + "\n---\n\n" + GIT_NOTE))
             check("unknown prompt and unknown tool are JSON-RPC errors",
                   rpc("prompts/get", {"name": "nope"})["error"]["code"] == -32602
                   and call("delete_claim")["error"]["code"] == -32602)

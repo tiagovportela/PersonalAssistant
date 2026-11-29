@@ -186,6 +186,7 @@ import eod  # noqa: E402
 import google_signin as google  # noqa: E402
 import handlers  # noqa: E402
 import paths  # noqa: E402
+import definitions  # noqa: E402
 import review  # noqa: E402
 import store  # noqa: E402
 import writes  # noqa: E402
@@ -275,6 +276,8 @@ def click(item, function="confirm", user=ME, space=DM, text=None, message=None, 
 def propose(db, text, kind="fact", **extra):
     evidence = [{"artifact_id": f"gmail:{secrets.token_hex(4)}", "artifact_kind": "message", "title": "Re: VAT",
                  "url": "https://mail.google.com/mail/u/0/#inbox/1", "read_at": "2026-11-26T18:00:00Z"}]
+    if kind == "commitment":  # a commitment quotes the promise, in its owner's words
+        evidence[0].update(quote="I'll do it by Friday.", said_by=extra.get("owner", "me"))
     return writes.propose_claim(db, {"type": kind, "text": text, "project": "billing", "evidence": evidence, **extra})["claim_id"]
 
 
@@ -405,6 +408,44 @@ def main():
           and current(db, old)["status"] == "disputed"
           and review.handle(db, app, click(item_of(db, extra[0]), "retract"), mine).endswith("retracted")
           and current(db, extra[0])["status"] == "retracted")
+    # Corrections become rules: only after my click, in my words.
+    def rule_click(claim_id, function, text=None):
+        it_ = item_of(db, claim_id)
+        clicked = click(it_, function)
+        if text is not None:
+            clicked["common"]["formInputs"] = {f"rule_{it_['id']}": {"stringInputs": {"value": [text]}}}
+        return review.handle(db, app, clicked, mine)
+
+    last_card = json.dumps(FakeGoogle.state["updates"][-1][2])
+    check("after a correction or a retraction, the card offers to keep the reason as a rule",
+          item_of(db, tricky)["rule_offer"] == "open" and item_of(db, extra[0])["rule_offer"] == "open"
+          and item_of(db, old)["rule_offer"] is None and '"function": "rule_all"' in last_card and "No rule" in last_card)
+    check("no rule exists before I click", db.execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0)
+    check("a rule needs its sentence", rule_click(tricky, "rule_all", "  ").endswith("rule refused")
+          and "Write the rule first" in FakeGoogle.state["posts"][-1]["text"] and item_of(db, tricky)["rule_offer"] == "open")
+    check("someone else's click keeps no rule",
+          "dropped" in review.handle(db, app, click(item_of(db, tricky), "rule_all", user=ANA), mine)
+          and db.execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 0)
+    check("my click keeps the rule, with the correction it came from",
+          rule_click(tricky, "rule_all", "Don't state a formatting preference as a decision.\u200b").endswith("rule kept")
+          and [dict(r) for r in db.execute("SELECT text, project_id, claim_id, version, answer, made_in FROM rules")]
+          == [{"text": "Don't state a formatting preference as a decision.", "project_id": None, "claim_id": tricky,
+               "version": 1, "answer": "corrected", "made_in": "chat"}]
+          and item_of(db, tricky)["rule_offer"] == "kept")
+    redrawn = json.dumps(FakeGoogle.state["updates"][-1][2])
+    check("the card then shows the rule, and offers nothing more for that claim",
+          "Rule kept" in redrawn and f"rule_{item_of(db, tricky)['id']}" not in redrawn)
+    check("a second click on the same offer does nothing",
+          "no offer is open" in rule_click(tricky, "rule_all", "Another") and db.execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 1)
+    check("No rule closes the offer without one",
+          rule_click(extra[0], "rule_none").endswith("no rule") and item_of(db, extra[0])["rule_offer"] == "declined"
+          and db.execute("SELECT COUNT(*) FROM rules").fetchone()[0] == 1)
+    check("a rule can't be asked for a claim I only confirmed or disputed",
+          "no offer is open" in rule_click(old, "rule_all", "Anything"))
+    check("every run reads the rules that are on, after the definitions",
+          "# My rules" in definitions.text(db=db) and "- Don't state a formatting preference as a decision." in definitions.text(db=db))
+    db.execute("DELETE FROM rules")
+
     writes.update_claim(db, {"claim_id": extra[1], "text": "Fact number one, reworded", "reason": "clearer"})
     check("a claim that changed since its card was posted isn't confirmed by an old card",
           review.handle(db, app, click(item_of(db, extra[1])), mine).endswith("changed")

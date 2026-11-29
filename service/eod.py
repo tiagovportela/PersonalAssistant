@@ -501,7 +501,7 @@ def run(db, day=None, force=False, post=True):
         prompt = render("end_of_day", day=day, weekday=date.fromisoformat(day).strftime("%A"), folder=s["folder"],
                         review="the Chat app is connected" if connected and review.review_space(db) else
                         "the Chat app isn't set up yet, so they wait for the review in Claude Desktop")
-        prompt += "\n\n---\n\n" + COMMON.read_text(encoding="utf-8") + "\n---\n\n" + definitions.text()
+        prompt += "\n\n---\n\n" + COMMON.read_text(encoding="utf-8") + "\n---\n\n" + definitions.text(db=db)
         result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
                             hook=True)
         detail = run_detail(result)

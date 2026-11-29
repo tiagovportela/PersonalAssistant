@@ -1,0 +1,15 @@
+{
+  "git_repo": {
+    "collect_git.py": "2ac8d2ad3e1cbf62"
+  },
+  "claude_code": {
+    "collect_claude_code.py": "be3c26050d240f4a",
+    "cloud_sessions.py": "38feec4a38c206b8"
+  },
+  "firefox": {
+    "collect_firefox.py": "48884db7b2ce3a86"
+  },
+  "app_usage": {
+    "app_usage.py": "f09e0c5257b39507"
+  }
+}

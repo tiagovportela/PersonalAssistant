@@ -124,7 +124,7 @@ def compile_pages(db, pages=None, everything=False, limit=MAX_PAGES, each=None):
                             (page["id"], why[:500], store.now(), before, f"pid {os.getpid()}")).lastrowid
         prompt = eod.render("wiki_compile", day=today.isoformat(), weekday=today.strftime("%A"), page=page["id"],
                             kind=page["kind"], title=page["title"], version=before, reason=why)
-        prompt += "\n\n---\n\n" + instructions + "\n---\n\n" + definitions.text()
+        prompt += "\n\n---\n\n" + instructions + "\n---\n\n" + definitions.text(db=db)
         reply = None
         try:
             result = eod.ask_claude(settings, prompt, [f"mcp__pwi__{t}" for t in TOOLS], DENIED, folder, None,

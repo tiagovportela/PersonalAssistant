@@ -100,7 +100,8 @@ def main():
     layer = handlers.Layer(paths.STORE_PATH)
 
     def propose(kind, text, event, **extra):
-        out = layer.call_tool("propose_claim", {"type": kind, "text": text, "evidence": [{"event_id": event}], **extra})
+        evidence = {"event_id": event, **({"quote": "I'll do it."} if kind == "commitment" else {})}
+        out = layer.call_tool("propose_claim", {"type": kind, "text": text, "evidence": [evidence], **extra})
         return json.loads(out["content"][0]["text"].split("\n", 1)[1].rsplit("\n", 1)[0])["claim_id"]
 
     due = (date.today() + timedelta(days=4)).isoformat()

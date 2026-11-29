@@ -8,6 +8,7 @@ import { Online } from "./views/Online.jsx";
 import { Overview } from "./views/Overview.jsx";
 import { Projects } from "./views/Projects.jsx";
 import { Retention } from "./views/Retention.jsx";
+import { Rules } from "./views/Rules.jsx";
 import { Sources } from "./views/Sources.jsx";
 import { Wiki } from "./views/Wiki.jsx";
 
@@ -17,6 +18,7 @@ const GROUPS = [
     ["overview", "Overview", "overview", Overview],
     ["wiki", "Wiki", "book", Wiki],
     ["claims", "Claims", "check", Claims],
+    ["rules", "Rules", "note", Rules],
     ["projects", "Projects", "folder", Projects],
     ["activity", "Activity", "pulse", Events],
   ]],

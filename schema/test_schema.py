@@ -214,13 +214,15 @@ DROP VIEW claims_shareable;
 DROP VIEW current_claims;
 ALTER TABLE claim_versions DROP COLUMN type;
 ALTER TABLE claim_versions DROP COLUMN counterparty;
+ALTER TABLE evidence DROP COLUMN said_by;
 ALTER TABLE evidence DROP COLUMN quote;
+ALTER TABLE review_items DROP COLUMN rule_offer;
 DROP TABLE review_items; DROP TABLE review_messages; DROP TABLE review_batches; DROP TABLE eod_runs;
 DROP VIEW wiki_current; DROP TABLE wiki_links; DROP TABLE wiki_citations; DROP TABLE wiki_statements;
 DROP TABLE wiki_sections; DROP TABLE wiki_notes; DROP TABLE wiki_versions; DROP TABLE wiki_pages;
 DROP TABLE wiki_fts; DROP TABLE wiki_pages_fts; DROP TABLE search_misses; DROP TABLE wiki_runs;
 DROP TRIGGER IF EXISTS search_log_forgets_events; DROP TRIGGER IF EXISTS search_log_forgets_claims; DROP TRIGGER IF EXISTS search_log_forgets_artifacts;
-DROP TRIGGER IF EXISTS search_log_forgets_wiki_pages; DROP TABLE IF EXISTS claim_checks; DROP TABLE search_log_results; DROP TABLE search_log; DROP TABLE run_records;
+DROP TRIGGER IF EXISTS search_log_forgets_wiki_pages; DROP TABLE IF EXISTS claim_checks; DROP TABLE IF EXISTS rules; DROP TABLE search_log_results; DROP TABLE search_log; DROP TABLE run_records;
 DELETE FROM retention WHERE item_type IN ('wiki_version', 'search_miss');
 UPDATE schema_version SET version = 1;
 """

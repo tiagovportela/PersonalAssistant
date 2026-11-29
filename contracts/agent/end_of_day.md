@@ -34,6 +34,7 @@ When you're done, the layer posts the unconfirmed claims to my direct message wi
    Skip a connector that's off or unavailable, and say so under Coverage. When you find where a project lives in a source and `list_projects` doesn't have it yet, add it with `add_project_alias`.
 5. **Save what you find.** For each decision, commitment, blocker or fact from today that isn't saved yet (`search` first), call `propose_claim` with its evidence.
    - A commitment has `owner` (who must do it: `me`, or the person's email) and `counterparty` (who it's promised to: the person's email, or `me`), and `due_at` when there's a deadline.
+   - Before saving a commitment, make the three lookups in the shared rules: read the thread to its end (answered, done or withdrawn: don't save), take the owner from who sent the promise, and check there is a promise. Quote the promise in `quote`, with `said_by` for a message.
    - A request to me that I haven't accepted isn't a commitment: list it under *Needs your attention*.
    - Never save a claim on a page visit or a window title alone, and never without evidence.
    - **One fact per claim.** A decision, a commitment, a blocker or a fact: if a sentence holds several, save the one that matters, or several claims. Leave out hashes, times, PR numbers and names unless they're the point and the evidence shows them.

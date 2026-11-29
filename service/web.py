@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import admin
 import paths
+import rules
 import sources
 import wiki_admin
 import store
@@ -90,6 +91,11 @@ def routes():
         ("POST", r"/api/wiki/([a-z0-9-]+)/restore", lambda app, db, m, q, b: wiki_admin.restore(db, m[1], int(b.get("version") or 0))),
         ("PUT", r"/api/wiki/([a-z0-9-]+)/notes", lambda app, db, m, q, b: wiki_admin.set_notes(db, m[1], b.get("text"))),
         ("DELETE", r"/api/wiki/([a-z0-9-]+)", lambda app, db, m, q, b: wiki_admin.delete_page(db, m[1])),
+        ("GET", r"/api/rules", lambda app, db, m, q, b: rules.listing(db)),
+        ("POST", r"/api/rules", lambda app, db, m, q, b: rules.add(
+            db, b.get("text"), b.get("project"), "frontend", b.get("claim_id"), b.get("version"), b.get("answer"))),
+        ("PUT", r"/api/rules/(\d+)", lambda app, db, m, q, b: rules.change(db, int(m[1]), b)),
+        ("DELETE", r"/api/rules/(\d+)", lambda app, db, m, q, b: rules.delete(db, int(m[1]))),
         ("GET", r"/api/retention", lambda app, db, m, q, b: admin.retention_settings(db)),
         ("PUT", r"/api/retention/([a-z_]+)", lambda app, db, m, q, b: admin.set_retention(db, m[1], b.get("days"))),
     ]
@@ -194,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     with closing(store.connect(self.app.store_path)) as db:
                         return self.send_json(200, handler(self.app, db, match, query, body))
-                except admin.Invalid as e:
+                except (admin.Invalid, rules.Invalid) as e:
                     return self.send_json(400, {"error": str(e)})
         return self.send_json(404, {"error": "No such page."})
 
