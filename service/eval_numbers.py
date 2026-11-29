@@ -138,7 +138,7 @@ def make(db, days=30, today=None, seed=7):
     for monday in weeks:
         sunday = (date.fromisoformat(monday) + timedelta(6)).isoformat()
         for r in db.execute("SELECT project_id, COUNT(DISTINCT local_day) AS days FROM events_for_claude"
-                            " WHERE local_day BETWEEN ? AND ? AND project_id IS NOT NULL AND type NOT IN"
+                            " WHERE local_day BETWEEN ? AND ? AND project_id IS NOT NULL AND actor = 'me' AND type NOT IN"
                             " ('git.snapshot', 'firefox.visit', 'app.focus', 'app.active', 'app.idle')"
                             " GROUP BY project_id", (monday, sunday)):
             found.append(question(f"active_days:{r['project_id']}:{monday}", "active_days",

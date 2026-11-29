@@ -89,6 +89,7 @@ def main():
         event(db, f"git:commit:a{n}", "git.commit", d1, "alpha", f"Alpha commit {n}")
     event(db, "git:commit:o1", "git.commit", d1, "alpha", "A colleague's commit", actor="ana@acme.com")
     event(db, "git:commit:b1", "git.commit", d2, "beta", "Beta commit")
+    event(db, "git:commit:o2", "git.commit", d3, "beta", "A colleague's beta commit", actor="ana@acme.com")
     event(db, "claude_code:session:s1", "claude_code.session", d1, "alpha", "Planning")
     event(db, "claude_code:session:s2", "claude_code.session", d4, "alpha", "Fixing")
     event(db, "app:focus:1", "app.focus", d1, "alpha", "editor", seconds=1530)
@@ -120,6 +121,10 @@ def main():
     monday = (DAYS[0] - timedelta(DAYS[0].weekday())).isoformat()
     check("weeks ask active days and focus minutes per project",
           questions[f"active_days:alpha:{monday}"]["answer"] >= 1 and questions[f"focus:alpha:{monday}"]["answer"] == 25.5)
+    week_of_d3 = (DAYS[2] - timedelta(DAYS[2].weekday())).isoformat()
+    beta_days = questions.get(f"active_days:beta:{week_of_d3}", {"answer": 0})["answer"]
+    check("active days count only days with my own activity: a colleague's commit alone doesn't make one",
+          beta_days == (1 if (DAYS[1] - timedelta(DAYS[1].weekday())).isoformat() == week_of_d3 else 0))
     absent = [q for q in questions.values() if q["kind"] == "absent"]
     check("days with nothing on an active project are asked too, and their answer is 0",
           absent and all(q["answer"] == 0 for q in absent))
