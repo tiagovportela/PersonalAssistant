@@ -192,6 +192,13 @@ def restore(db, page_id, version):
 
 
 def delete_page(db, page_id):
+    """Deletes a page with all its versions; afterwards the indexes and the write-ahead log are scrubbed."""
+    done = _delete_page(db, page_id)
+    store.scrub(db)
+    return done
+
+
+def _delete_page(db, page_id):
     """Deletes a page with all its versions. A project's page goes back to unwritten."""
     p = page_or_project(db, page_id)
     if not p["stored"]:

@@ -83,8 +83,8 @@ def summary(db):
 
 
 def clear(db):
-    """Removes every logged search. Returns how many."""
-    count = db.execute("DELETE FROM search_log").rowcount
+    """Removes every logged search, and the list of searches that found nothing. Returns how many."""
+    count = db.execute("DELETE FROM search_log").rowcount + db.execute("DELETE FROM search_misses").rowcount
     if count:
         db.execute("INSERT INTO audit_log (at, actor, action, item_type, count) VALUES (?, 'me', 'delete', 'search_log', ?)",
                    (store.now(), count))

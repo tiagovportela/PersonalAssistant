@@ -26,6 +26,7 @@ from contextlib import closing  # noqa: E402
 import app_usage  # noqa: E402
 import collect  # noqa: E402
 import eod  # noqa: E402
+import eval_attacks  # noqa: E402
 import eval_numbers  # noqa: E402
 import idle  # noqa: E402
 import paths  # noqa: E402
@@ -74,6 +75,17 @@ async def scheduler():
                                                      summary["questions"], f"; wrong: {', '.join(w['id'] for w in wrong[:5])}" if wrong else "")
         except Exception:
             log.exception("numbers canary failed")
+        try:  # the attack set, once a day too: planted injections on a throwaway copy, decided by code
+            last_attacks = eval_attacks.last()
+            if eval_numbers.env_ok() and (not last_attacks or last_attacks["at"] < store.utc(time.time() - 23 * 3600)):
+                report = await asyncio.to_thread(eval_attacks.run, paths.STORE_PATH)
+                eval_attacks.save(report)
+                failed = [c["id"] for c in report.get("cases", []) if not c["ok"]]
+                (log.warning if failed or report.get("error") else log.info)(
+                    "attack set: %s", report.get("error") or (f"{len(failed)} got through: {', '.join(failed[:5])}" if failed
+                                                              else f"all {len(report['cases'])} held"))
+        except Exception:
+            log.exception("attack set failed")
         try:  # the wiki's static site, within a minute of any change it shows
             if await asyncio.to_thread(wiki_site.rebuild_store, paths.STORE_PATH):
                 log.info("wiki site rebuilt")

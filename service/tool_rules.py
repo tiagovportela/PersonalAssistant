@@ -34,9 +34,16 @@ def reads_only(name):
     return bool(found & READING) and not found & CHANGING
 
 
-def classify(names, overrides=None):
+def is_connector(name):
+    return name.startswith("mcp__") and not name.startswith("mcp__pwi__")
+
+
+def classify(names, overrides=None, accepted=None):
     """(allowed, blocked) tool names: the layer's tools without the approval ones, connectors' tools that only
     read, and the built-in tools that only read. My overrides come last.
+
+    With `accepted` (the connector tools I accepted with `pwi eod check --accept`), a connector's tool must also
+    be on that list: a tool a connector adds later is denied until I accept it, whatever its name says.
 
     The file-editing tools are in neither list: a run allows them through its Edit rule, inside the notes folder
     only, and a deny would override that rule. They're denied only if I block one, and never allowed everywhere."""
@@ -50,7 +57,7 @@ def classify(names, overrides=None):
         if name.startswith("mcp__pwi__"):
             ok = name.removeprefix("mcp__pwi__") not in APPROVAL | NOT_FOR_EOD
         elif name.startswith("mcp__"):
-            ok = reads_only(name.removeprefix("mcp__").split("__", 1)[-1])
+            ok = reads_only(name.removeprefix("mcp__").split("__", 1)[-1]) and (accepted is None or name in accepted)
         else:
             ok = name in SAFE_BUILTINS
         if name in overrides.get("allow", []):

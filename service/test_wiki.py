@@ -208,24 +208,25 @@ def main():
     check("a first version is saved, with what it holds and a warning about unconfirmed statements",
           saved["version"] == 1 and saved["created"] is True
           and saved["sections_saved"] == ["overview", "status", "why", "setup"]
-          and saved["labels"] == {"repo": 2, "verified": 1, "unconfirmed": 2, "disputed": 1}
+          and saved["labels"] == {"repo": 3, "unconfirmed": 2, "disputed": 1}
           and "unconfirmed" in saved["warnings"][0])
     page = call("get_wiki_page", {"page": "atlas"})
     ids = [s["id"] for s in page["sections"]]
     check("the outline lists compiled sections first, then the generated ones, with summaries and labels",
           ids == ["overview", "status", "why", "setup", "decisions", "commitments", "open-work", "people",
                   "where-it-lives", "repo-map", "activity"]
-          and page["sections"][0]["summary"] == "What Atlas is." and page["sections"][0]["labels"] == {"repo": 1, "verified": 1,
-                                                                                                    "unconfirmed": 1}
+          and page["sections"][0]["summary"] == "What Atlas is." and page["sections"][0]["labels"] == {"repo": 2, "unconfirmed": 1}
           and page["not_written"] == ["how-it-works", "lessons"]
           and page["built_from"] == [{"repo": "atlas", "commit": first[:12]}] and page["stale"] == {"is_stale": False})
     full = call("get_wiki_page", {"page": "atlas", "sections": ["overview", "why", "commitments"]})
     overview_blocks = full["content"][0]["blocks"]
-    check("a statement's label is its best citation: verified, then repo, then unconfirmed; disputed wins",
-          [b["label"] for b in overview_blocks] == ["repo", "verified", "unconfirmed"]
+    check("a statement's label is its weakest citation: a file beside a verified claim reads repo; disputed wins",
+          [b["label"] for b in overview_blocks] == ["repo", "repo", "unconfirmed"]
           and full["content"][1]["blocks"][0]["label"] == "disputed"
-          and overview_blocks[1]["cites"] == [{"repo": "atlas", "commit": first[:12], "path": "README.md"},
-                                              {"claim_id": "clm_ver", "label": "verified"}])
+          and overview_blocks[1]["cites"][0] == {"repo": "atlas", "commit": first[:12], "path": "README.md"}
+          and overview_blocks[1]["cites"][1]["claim_id"] == "clm_ver" and overview_blocks[1]["cites"][1]["label"] == "verified")
+    check("a cited claim says where its evidence came from, worked out by code",
+          "rests_on" in overview_blocks[1]["cites"][1] and set(overview_blocks[1]["cites"][1]["rests_on"]) <= {"mine", "others", "web", "online"})
     check("generated sections come from the store: open commitments, both ways",
           full["content"][2]["source"] == "generated"
           and [(c["claim_id"], c["direction"]) for c in full["content"][2]["items"]] == [("clm_com", "mine")])

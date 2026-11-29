@@ -26,6 +26,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
 import collect  # noqa: E402
 import handlers  # noqa: E402
 import paths  # noqa: E402
+import reads  # noqa: E402
 import sources  # noqa: E402
 import store  # noqa: E402
 
@@ -130,6 +131,10 @@ def main():
     check("get_day lists the day's claims, labelled, with evidence; never retracted or confidential ones",
           [(c["claim_id"], c["label"]) for c in day1["claims"]] == [("clm_dec1", "unconfirmed")]
           and day1["claims"][0]["evidence"][0]["event_id"] == ids["Add cache layer"])
+    check("each piece of evidence says where it came from, by code: my own commit is mine",
+          day1["claims"][0]["evidence"][0]["origin"] == "mine" and day1["claims"][0]["rests_on"] == ["mine"]
+          and reads.origin_of("git.commit", "ana@example.com", None) == "others"
+          and reads.origin_of("firefox.visit", "me", None) == "web" and reads.origin_of(None, None, "gmail:m1") == "online")
     check("get_day lists the day's session notes separately",
           [n["claim_id"] for n in day1["session_notes"]] == ["clm_note1"])
     check("unconfirmed_count leaves out session notes, verified, retracted and confidential claims",

@@ -117,7 +117,9 @@ class Reader:
             if row["status"] not in reads.LABELS:  # retracted or superseded
                 return GONE, None, None
             label = reads.LABELS[row["status"]]
-            return LIVE, label, {"claim_id": c["claim_id"], "label": label}
+            version = db.execute("SELECT version FROM current_claims WHERE id = ?", (c["claim_id"],)).fetchone()[0]
+            return LIVE, label, {"claim_id": c["claim_id"], "label": label,
+                                 "rests_on": reads.rests_on(reads.evidence_list(db, c["claim_id"], version))}
         if c["event_id"]:
             if db.execute("SELECT 1 FROM events_for_claude WHERE id = ?", (c["event_id"],)).fetchone():
                 return LIVE, "unconfirmed", {"event_id": c["event_id"]}
@@ -146,7 +148,9 @@ class Reader:
         labels = {s[1] for s in live if s[1]}
         if not labels:
             return None
-        label = "disputed" if "disputed" in labels else next(x for x in LABEL_ORDER if x in labels)
+        # The weakest citation sets the label: a statement can't take "verified" from one claim while part of it
+        # rests on something I never confirmed.
+        label = "disputed" if "disputed" in labels else next(x for x in reversed(LABEL_ORDER) if x in labels)
         return {"label": label, "cites": [s[2] for s in live], "gone": len(states) - len(live)}
 
     def statements(self, section_seq):
@@ -944,7 +948,7 @@ def propose_wiki_update(db, args):
     labels = Counter(v["label"] for v in verdicts if v)
     warnings = []
     if labels["unconfirmed"]:
-        warnings.append(f"{labels['unconfirmed']} of the statements you sent rest only on unconfirmed claims or events: "
+        warnings.append(f"{labels['unconfirmed']} of the statements you sent rest, at least in part, on unconfirmed claims or events: "
                         "they show as unconfirmed, and disappear if those expire unconfirmed.")
     if chars > PAGE_CHARS * 0.8:
         warnings.append(f"The page holds {chars} of its {PAGE_CHARS} characters.")

@@ -14,9 +14,9 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
 
 
-def decide(name, overrides):
+def decide(name, overrides, accepted=None):
     import tool_rules
-    allowed, _ = tool_rules.classify([name], overrides)
+    allowed, _ = tool_rules.classify([name], overrides, accepted)
     return name in allowed
 
 
@@ -24,10 +24,11 @@ def main():
     name = ""
     try:
         name = json.load(sys.stdin).get("tool_name") or ""
-        overrides = json.loads(Path(sys.argv[1]).read_text()).get("overrides") or {}
-        ok = bool(name) and decide(name, overrides)
-        reason = ("only reads" if ok else "can change something, or needs my approval: the end-of-day agent may "
-                  "only read")
+        policy = json.loads(Path(sys.argv[1]).read_text())
+        overrides, accepted = policy.get("overrides") or {}, policy.get("accepted")
+        ok = bool(name) and decide(name, overrides, accepted)
+        reason = ("only reads" if ok else "can change something, needs my approval, or isn't on the list of "
+                  "connector tools I accepted: the end-of-day agent may only read, with those")
     except Exception as e:  # fail closed
         ok, reason = False, f"the layer's hook couldn't decide ({type(e).__name__}), so it denies"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
