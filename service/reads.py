@@ -369,7 +369,8 @@ def get_week(db, args):
             p["commits" if e["actor"] == "me" else "commits_by_others"] += 1
         elif e["type"] in GROUPS:
             p[GROUPS[e["type"]]] += 1
-        p["active_days"].add(e["local_day"])
+        if e["actor"] == "me":  # my days on the project; colleagues' commits are counted apart, above
+            p["active_days"].add(e["local_day"])
         if e["type"] == "git.merge":
             milestones.append({**brief_event(e), "project": e["project_id"]})
     for r in db.execute("SELECT project_id, SUM(json_extract(payload, '$.seconds')) AS seconds FROM events_for_claude"
