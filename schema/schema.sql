@@ -12,7 +12,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE schema_version (version INTEGER NOT NULL) STRICT;
-INSERT INTO schema_version VALUES (13);
+INSERT INTO schema_version VALUES (14);
 
 -- Sources: each allowlisted repository, folder or profile ------------------
 
@@ -135,6 +135,7 @@ CREATE TABLE evidence (
     source_version TEXT,                        -- online: revision or last-edited time seen, for "source changed"
     expired_at     TEXT,                        -- when the local event behind it was removed
     created_at     TEXT NOT NULL,
+    quote          TEXT,                        -- the passage that says it, <= 300 characters, redacted (schema 14)
     CHECK (event_id IS NOT NULL OR artifact_id IS NOT NULL OR expired_at IS NOT NULL)
 ) STRICT;
 CREATE INDEX evidence_by_event ON evidence (event_id);

@@ -1,6 +1,6 @@
 # Improvement plan: the layer at the 2026 state of the art (proposal for brief v0.9)
 
-**Status, 28 November 2026.** Built: what each unattended run used, with the model pinned (step 1.1); the log of every search (step 1.2); frozen copies of the store (step 1.3); the Numbers set, at the tools level and the Claude level, run every night as a canary (steps 1.4, 1.5 and 1.8); blind claim labels (step 1.7); tests on every push (step 1.9); hidden text taken out of what Claude reads and writes (step 3.1); the check on the vault's notes (step 3.2); and search ranked per index (step 4.1). Also built: the checker, in shadow mode, with its comparison against my blind labels (step 2.1). Next: the search set, once the log holds enough real queries, and the wiki, claims and attack sets. The rest is a proposal.
+**Status, 28 November 2026.** Built: what each unattended run used, with the model pinned (step 1.1); the log of every search (step 1.2); frozen copies of the store (step 1.3); the Numbers set, at the tools level and the Claude level, run every night as a canary (steps 1.4, 1.5 and 1.8); blind claim labels (step 1.7); tests on every push (step 1.9); hidden text taken out of what Claude reads and writes (step 3.1); the check on the vault's notes (step 3.2); and search ranked per index (step 4.1). Also built: the checker, in shadow mode, with its comparison against my blind labels (step 2.1); quotes kept beside evidence; and narrower claims asked of the end-of-day agent (one fact, only what the evidence shows, nothing inferred, quoted). Next: the search set, once the log holds enough real queries, and the wiki, claims and attack sets. The rest is a proposal.
 
 A plan to bring the whole layer (collection, claims, search, the knowledge wiki, the end-of-day agent, the evaluation and the planned meeting pipeline) to the level of what was published between 1 February and 27 November 2026, and to work the way Anthropic, OpenAI and Google DeepMind say they work. Each step that changes a rule of the brief says so, and waits for my decision.
 
@@ -202,6 +202,7 @@ The labs' minimum, from Anthropic's November 2026 guidance: write down what's me
 |---|---|
 | Standard library only; the only local model is speech-to-text. | Up to three more local models, each only if my own test set shows it earns its place, each reviewed and pinned: a checker for short quotes (step 2), a detector for secrets (step 3), an embedding model (step 4). |
 | Searches aren't kept, except misses. | Every search is logged, redacted, under retention and deletion. |
+| Online content: the layer keeps only a link or id. | Decided 29 November: also a quote of at most 300 characters per piece of evidence, redacted and deleted with the claim, so claims resting on mail, chat or documents can be checked. |
 | The evaluation is five hand-labelled days. | A frozen copy of the store and five test sets, kept locally under the same rules. |
 | A statement's label is its best citation. | Its weakest, with origin shown. |
 | Claims are confirmed one by one. | Low-risk claims that passed every check can be confirmed together, per project. |

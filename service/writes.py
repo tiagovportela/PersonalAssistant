@@ -16,6 +16,7 @@ import unicodedata
 
 import contradictions
 import store
+from redact import redact
 from collect_git import github_repo
 from reads import LABELS, OPEN, find_project
 
@@ -67,9 +68,16 @@ def visible_claim(db, claim_id):
     return claim
 
 
+def quote_of(item):
+    """The passage Claude quoted from an item: redacted, at most 300 characters, or None."""
+    quote = (item.get("quote") or "").strip()
+    return redact(" ".join(quote.split()))[:300] or None
+
+
 def save_evidence(db, items):
     """Evidence rows for a new claim version. Local evidence must be an event Claude was shown;
-    online evidence stores the reference only (id, kind, title, link, when read), never the content."""
+    online evidence stores the reference (id, kind, title, link, when read) and the quote Claude gave, at most 300
+    characters and redacted, never more of the content."""
     ids, projects, now = [], set(), store.now()
     for i, item in enumerate(items):
         if "event_id" in item:
@@ -78,16 +86,16 @@ def save_evidence(db, items):
                 raise Refused(f"evidence[{i}].event_id {item['event_id']} isn't an event the layer has. Use an "
                               "event_id from get_day, get_week, get_project, search or read_claude_sessions.")
             projects.add(event["project_id"])
-            ids.append(db.execute("INSERT INTO evidence (event_id, locator, created_at) VALUES (?, ?, ?)",
-                                  (event["id"], item.get("locator"), now)).lastrowid)
+            ids.append(db.execute("INSERT INTO evidence (event_id, locator, created_at, quote) VALUES (?, ?, ?, ?)",
+                                  (event["id"], item.get("locator"), now, quote_of(item))).lastrowid)
         else:
             db.execute("INSERT INTO artifacts (id, kind, title, url, first_seen_at) VALUES (?, ?, ?, ?, ?)"
                        " ON CONFLICT (id) DO UPDATE SET title = COALESCE(excluded.title, title),"
                        " url = COALESCE(excluded.url, url)",
                        (item["artifact_id"], item["artifact_kind"], item.get("title"), item.get("url"), now))
-            ids.append(db.execute("INSERT INTO evidence (artifact_id, locator, read_at, source_version, created_at)"
-                                  " VALUES (?, ?, ?, ?, ?)", (item["artifact_id"], item.get("locator"), item["read_at"],
-                                                              item.get("source_version"), now)).lastrowid)
+            ids.append(db.execute("INSERT INTO evidence (artifact_id, locator, read_at, source_version, created_at, quote)"
+                                  " VALUES (?, ?, ?, ?, ?, ?)", (item["artifact_id"], item.get("locator"), item["read_at"],
+                                                                 item.get("source_version"), now, quote_of(item))).lastrowid)
     return ids, projects - {None}
 
 

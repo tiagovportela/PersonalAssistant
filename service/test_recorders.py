@@ -149,6 +149,21 @@ def main():
           db.execute("SELECT text FROM current_claims WHERE id = ?", (saved["claim_id"],)).fetchone()[0]
           == "The cache uses redis" and saved["hidden_text_removed"] == {"html_comments": 1, "invisible_characters": 1})
 
+    quoted = call("propose_claim", {"type": "fact", "text": "Ana sends the VAT notes on Friday", "project": "alpha",
+                                    "evidence": [{"artifact_id": "gmail:m9", "artifact_kind": "message", "title": "VAT",
+                                                  "read_at": NOW, "quote": "I'll send the VAT notes Friday, token=abcdef123456"}]})
+    kept = db.execute("SELECT quote FROM evidence ev JOIN claim_evidence ce ON ce.evidence_id = ev.id WHERE ce.claim_id = ?",
+                      (quoted["claim_id"],)).fetchone()[0]
+    check("an online item's quote is kept with its evidence, redacted, and shown with the claim",
+          kept.startswith("I'll send the VAT notes Friday") and "abcdef123456" not in kept
+          and any(e.get("quote") == kept for c in call("list_unconfirmed")["claims"] for e in c["evidence"]))
+    too_long = layer.call_tool("propose_claim", {"type": "fact", "text": "x", "project": "alpha", "evidence": [
+        {"artifact_id": "gmail:m9", "artifact_kind": "message", "read_at": NOW, "quote": "y" * 301}]})
+    check("a quote over 300 characters is refused, saying why", too_long["isError"] and "300" in too_long["content"][0]["text"])
+    db.execute("DELETE FROM claims WHERE id = ?", (quoted["claim_id"],))
+    db.execute("DELETE FROM evidence WHERE id NOT IN (SELECT evidence_id FROM claim_evidence)")
+    check("deleting the claim deletes its quote", db.execute("SELECT COUNT(*) FROM evidence WHERE quote LIKE 'I''ll send%'").fetchone()[0] == 0)
+
     # the search log
     log = dict(db.execute("SELECT * FROM search_log ORDER BY id LIMIT 1").fetchone())
     rows = db.execute("SELECT position, item_type, item_id, opened_at FROM search_log_results WHERE log_id = ? ORDER BY position",
