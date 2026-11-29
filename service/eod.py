@@ -474,6 +474,11 @@ def run(db, day=None, force=False, post=True):
     held = notes_check.check_and_hold(db, folder, day, since=started)
     if held:
         detail += f"; {held}"
+    # The run's new claims, checked by another model in shadow mode: stored, never shown on the cards yet.
+    import checker
+    checked = checker.after_run(paths.STORE_PATH, store.utc(started))
+    if checked:
+        detail += f"; {checked}"
     try:  # what Claude saved before a failure is worth reviewing too
         if post and chat_app.connected():
             posted = review.post_batch(db, chat_app.App(), day)

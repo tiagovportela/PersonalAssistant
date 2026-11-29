@@ -12,7 +12,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE schema_version (version INTEGER NOT NULL) STRICT;
-INSERT INTO schema_version VALUES (11);
+INSERT INTO schema_version VALUES (12);
 
 -- Sources: each allowlisted repository, folder or profile ------------------
 
@@ -570,8 +570,8 @@ CREATE INDEX wiki_runs_by_page ON wiki_runs (page_id, started_at);
 -- it ended. Never work content. One row per eod_runs or wiki_runs row; kept with the audit trail.
 CREATE TABLE run_records (
     id                 INTEGER PRIMARY KEY,
-    kind               TEXT NOT NULL CHECK (kind IN ('eod', 'eod_finish', 'wiki')),
-    run_id             INTEGER NOT NULL,            -- eod_runs.id, or wiki_runs.id for kind 'wiki'
+    kind               TEXT NOT NULL CHECK (kind IN ('eod', 'eod_finish', 'wiki', 'check')),
+    run_id             INTEGER NOT NULL,            -- eod_runs.id, wiki_runs.id for 'wiki'; for 'check', its own id
     recorded_at        TEXT NOT NULL,
     model              TEXT,                        -- the model I pinned (eod.model); NULL: Claude Code's default
     models_used        TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(models_used)),
@@ -625,3 +625,22 @@ END;
 CREATE TRIGGER search_log_forgets_wiki_pages AFTER DELETE ON wiki_pages BEGIN
     DELETE FROM search_log_results WHERE item_type = 'wiki' AND (item_id = OLD.id OR item_id LIKE OLD.id || '#%');
 END;
+
+-- The checker's verdicts (docs/sota_plan.md, step 2): another Claude model than the writer's reads a claim beside
+-- its evidence, as the layer holds it, and says whether the evidence supports it, quoting the passage. Code checks
+-- that the quote is in the evidence; a verdict without one counts as can't tell. In shadow mode these only sit
+-- here, to be compared with my blind labels; they change nothing I see. They go with their claim.
+CREATE TABLE claim_checks (
+    id            INTEGER PRIMARY KEY,
+    claim_id      TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+    version       INTEGER NOT NULL,
+    checked_at    TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    verdict       TEXT NOT NULL CHECK (verdict IN ('supported', 'partly', 'not_supported', 'cant_tell')),
+    said          TEXT NOT NULL,               -- the checker's own verdict, before the quote check
+    quote         TEXT,                        -- the passage it quoted, as it gave it
+    quote_found   INTEGER NOT NULL DEFAULT 0,  -- 1 when code found the quote in the evidence
+    evidence      TEXT NOT NULL CHECK (evidence IN ('local', 'online', 'mixed', 'none')),
+    run_id        INTEGER                      -- run_records.id of the checker run, kind 'check'
+) STRICT;
+CREATE INDEX claim_checks_by_claim ON claim_checks (claim_id, version);
