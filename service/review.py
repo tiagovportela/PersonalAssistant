@@ -22,6 +22,7 @@ from datetime import date, datetime
 import admin
 import chat_app
 import google_signin as google
+import rules
 import store
 import writes
 from reads import claims as open_claims, evidence_list, rests_on
@@ -41,6 +42,7 @@ ACTIONS = {  # button -> (answer, new status, reason recorded on the version)
     "dispute": ("disputed", "disputed", "questioned in the Chat review"),
     "retract": ("retracted", "retracted", "retracted in the Chat review"),
 }
+RULE_ACTIONS = ("rule_project", "rule_all", "rule_none")
 ANSWERS = {"confirmed": "✅ Confirmed", "corrected": "✏️ Corrected", "disputed": "❓ Disputed",
            "retracted": "❌ Retracted", "changed": "↻ Changed since this card was posted; it's in the next review",
            "moved": "→ Moved to a newer review",
@@ -139,6 +141,7 @@ def section(db, item, today):
         text = esc(shown["text"])
         widgets.append({"textParagraph": {"text": f"<s>{text}</s>" if item["answer"] == "retracted" else text}})
         widgets.append({"textParagraph": {"text": f"<b>{ANSWERS[item['answer']]}</b> {local_time(item['answered_at'])}"}})
+        widgets.extend(rule_widgets(db, item, project))
         return {"header": " · ".join(head), "widgets": widgets}
     widgets.append({"textParagraph": {"text": esc(shown["text"])}})
     details = [f"{k} {esc(v)}" for k, v in (("Due", shown["due_at"]), ("Owner", shown["owner"]),
@@ -158,6 +161,24 @@ def section(db, item, today):
                                                button("Dispute", "dispute", item["id"]),
                                                button("Retract", "retract", item["id"])]}})
     return {"header": " · ".join(head), "widgets": widgets}
+
+
+def rule_widgets(db, item, project):
+    """After a correction or a retraction: the offer to keep the reason as a rule, or the rule I kept. The offer
+    goes once I answer it either way, and a rule exists only after my click."""
+    if item["answer"] not in rules.ANSWERS:
+        return []
+    kept = rules.for_claim(db, item["claim_id"], item["version"])
+    if kept:
+        scope = f"for {esc(project['name'])}" if kept["project_id"] and project else "for every project"
+        return [{"textParagraph": {"text": f"<i>Rule kept {scope}:</i> {esc(kept['text'])}"}}]
+    if item["rule_offer"] != "open":
+        return []
+    buttons = [button(f"Rule for {project['name']}", "rule_project", item["id"])] if project else []
+    buttons += [button("Rule for every project", "rule_all", item["id"]), button("No rule", "rule_none", item["id"])]
+    return [{"textInput": {"name": f"rule_{item['id']}", "type": "MULTIPLE_LINE",
+                           "label": f"Why was it wrong? Keep the reason as a rule (one sentence, {rules.MAX_CHARS} characters at most)"}},
+            {"buttonList": {"buttons": buttons}}]
 
 
 def card(db, batch, items):
@@ -357,7 +378,34 @@ def apply(db, item, action, text=None):
             writes.carry_evidence(db, claim["id"], claim["version"], version)
             admin.audit(db, "revise" if changes else "set_status", "claim", claim["id"])
         mark(db, fresh, answer)
+        if answer in rules.ANSWERS:
+            db.execute("UPDATE review_items SET rule_offer = 'open' WHERE id = ?", (item["id"],))
         return answer
+
+    return writes.transaction(db, work)
+
+
+def keep_rule(db, item, function, text):
+    """My answer to the offer: a rule in my words, for the claim's project or for all, or none. Returns what
+    happened and, when the rule couldn't be saved, why."""
+    def work():
+        fresh = db.execute("SELECT * FROM review_items WHERE id = ?", (item["id"],)).fetchone()
+        if fresh is None or fresh["rule_offer"] != "open" or fresh["answer"] not in rules.ANSWERS:
+            return "no offer is open for this claim", None
+        if function != "rule_none":
+            claim = db.execute("SELECT project_id FROM current_claims WHERE id = ?", (fresh["claim_id"],)).fetchone()
+            project = claim["project_id"] if claim and function == "rule_project" else None
+            if function == "rule_project" and not project:
+                return "the claim has no project", "This claim has no project. Use Rule for every project."
+            try:
+                rules.add(db, text, project, "chat", fresh["claim_id"], fresh["version"], fresh["answer"])
+            except rules.Invalid as e:
+                return "rule refused", str(e)
+        db.execute("UPDATE review_items SET rule_offer = ? WHERE id = ?",
+                   ("declined" if function == "rule_none" else "kept", fresh["id"]))
+        if fresh["message"]:
+            db.execute("UPDATE review_messages SET stale = 1 WHERE name = ?", (fresh["message"],))
+        return "no rule" if function == "rule_none" else "rule kept", None
 
     return writes.transaction(db, work)
 
@@ -444,10 +492,16 @@ def handle(db, app, event, mine, on_answered=None):
         return f"{kind}: ignored"
     function, params = invoked(event)
     item = db.execute("SELECT * FROM review_items WHERE id = ?", (params.get("item") or "",)).fetchone()
-    if function not in ACTIONS or item is None:
+    if function not in (*ACTIONS, *RULE_ACTIONS) or item is None:
         return "click on something the layer didn't post: dropped"
     if not same_message(item["message"], event.get("message") or {}):
         return "click from another card than the item's own: dropped"
+    if function in RULE_ACTIONS:
+        done, problem = keep_rule(db, item, function, form_value(event, f"rule_{item['id']}"))
+        if problem:
+            post_text(app, space["name"], f"Claim {item['position']}: {problem}")
+        refresh(db, app)
+        return f"claim {item['claim_id']}: {done}"
     text = None
     if function == "correct":
         text = form_value(event, f"fix_{item['id']}")

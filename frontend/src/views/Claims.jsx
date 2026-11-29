@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { STATUS_NAMES, api, whenUtc } from "../api.js";
 import { DeleteDialog } from "../components/DeleteDialog.jsx";
+import { RuleOffer } from "./Rules.jsx";
 import { ClaimStatus, Loading, Page, Problem, Redacted, label, useAction, useLoad } from "../components/ui.jsx";
 
 const TYPE_NAMES = { decision: "Decision", commitment: "Commitment", blocker: "Blocker", fact: "Fact", session_note: "Session note" };
@@ -51,7 +52,10 @@ function ClaimEditor({ claim, projects, onSaved, onCancel }) {
     const body = Object.fromEntries(changed.map((f) => [f, form[f]]));
     if (form.status !== claim.status || changed.length) body.status = form.status;
     if (form.reason.trim()) body.reason = form.reason;
-    saving.run(() => api(`claims/${encodeURIComponent(claim.claim_id)}`, { method: "PUT", body }));
+    saving.run(async () => {
+      await api(`claims/${encodeURIComponent(claim.claim_id)}`, { method: "PUT", body });
+      return { corrected: changed.length > 0, retracted: form.status === "retracted" && claim.status !== "retracted" };
+    });
   };
   const note = claim.type === "session_note";
   return (
@@ -122,8 +126,14 @@ export function Claims() {
   const projects = useLoad("projects");
   const [editing, setEditing] = useState(null);
   const setting = useAction(() => list.reload());
+  // After I correct or retract a claim: the offer to keep the reason as a rule. `version` is the one that was wrong.
+  const [offer, setOffer] = useState(null);
+  const offerFor = (c, answer) => setOffer({ claim_id: c.claim_id, version: c.version, answer, project: c.project || "" });
   const setStatusOf = (c, value) =>
-    setting.run(() => api(`claims/${encodeURIComponent(c.claim_id)}`, { method: "PUT", body: { status: value } }));
+    setting.run(async () => {
+      await api(`claims/${encodeURIComponent(c.claim_id)}`, { method: "PUT", body: { status: value } });
+      if (value === "retracted" && c.type !== "session_note") offerFor(c, "retracted");
+    });
 
   return (
     <Page title="Claims" intro="What Claude saved about your work: decisions, commitments, blockers, facts and session notes.">
@@ -193,10 +203,21 @@ export function Claims() {
                       <ClaimEditor
                         claim={c}
                         projects={projects.data}
-                        onSaved={() => { setEditing(null); list.reload(); }}
+                        onSaved={(done) => {
+                          setEditing(null);
+                          if (c.type !== "session_note" && (done?.retracted || done?.corrected)) {
+                            offerFor(c, done.retracted ? "retracted" : "corrected");
+                          }
+                          list.reload();
+                        }}
                         onCancel={() => setEditing(null)}
                       />
                     </td>
+                  </tr>
+                )}
+                {offer?.claim_id === c.claim_id && (
+                  <tr className="detail">
+                    <td colSpan={5}><RuleOffer offer={offer} onDone={() => setOffer(null)} /></td>
                   </tr>
                 )}
                 {open === c.claim_id && (

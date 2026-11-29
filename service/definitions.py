@@ -8,6 +8,7 @@ Two parts, served together to every run: Claude Desktop's get_instructions, the 
   it leaves out, and what not to conclude. contracts/collectors/checked.json holds a hash of the code each note
   was checked against; a test fails when a collector changes until its note is read again. A run gets the notes
   of the sources that are turned on.
+- My rules (rules.py, G19): the ones I kept after correcting a claim, last.
 - My own file, in the layer's config folder: what each of my projects is, the terms I use in Portuguese and English,
   the people I work with. Only I write it: `pwi definitions edit`. No tool can change it, and the end-of-day agent
   can write only inside the notes folder. Hidden text is taken out before a run sees it, as from everything else,
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import clean
 import paths
+import rules
 
 SHIPPED = Path(__file__).resolve().parent.parent / "contracts" / "definitions.md"
 COLLECTORS = SHIPPED.with_name("collectors")
@@ -138,7 +140,8 @@ def text(path=None, db=None):
     own = mine(path)
     if own:
         own += "\n\nThese are my own words about my work. Where they disagree with a tool result about what happened, say so."
-    return shipped + ("\n\n---\n\n" + own if own else "") + "\n"
+    kept = rules.text(db) if db is not None else ""
+    return shipped + ("\n\n---\n\n" + own if own else "") + ("\n\n---\n\n" + kept if kept else "") + "\n"
 
 
 def check(db, path=None):
