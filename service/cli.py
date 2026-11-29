@@ -514,16 +514,25 @@ def eod_command(db, args):
                 print(f"Unattended runs now use {pinned}. Each run records the models that answered." if pinned else
                       "The pin is removed: unattended runs use Claude Code's default.")
         elif args.step == "check":
-            done = eod.check(db, args.allow or (), args.block or (), accept=args.accept)
+            done = eod.check(db, args.allow or (), args.block or (), accept=args.accept, unfix=args.unfix)
             print("Connected: " + ", ".join(f"{m['name']} ({m['status']})" for m in done["servers"]))
             if not done["pwi_connected"]:
                 print("  The layer isn't connected: is the service running? systemctl --user status pwi")
             print(f"Allowed ({len(done['allowed'])}): " + ", ".join(done["allowed"]))
             print(f"Denied ({len(done['blocked'])}): " + ", ".join(done["blocked"]))
             print("Edits: only inside the notes folder. Change a tool with --allow NAME or --block NAME.")
-            if args.accept:
-                print("Connector tools: this list is now fixed. A tool a connector adds later is denied until you "
-                      "run pwi eod check --accept again.")
+            fixed_list = sorted(n for n in json.loads(store.setting(db, "eod.accepted", "null")) or [])
+            if args.unfix:
+                print("Connector tools go by their names again; no list is fixed.")
+            elif args.accept:
+                print(f"Connector tools: the list is now fixed to these {len(fixed_list)}, loaded now or used by past runs:")
+                for name in fixed_list:
+                    print(f"  {name}")
+                print("A tool not on it is denied until you run pwi eod check --accept again. "
+                      "pwi eod check --unfix goes back to names.")
+            elif done["fixed"] and not fixed_list:
+                print("WARNING: the fixed list of connector tools is empty, so the agent can read no online source. "
+                      "Run: pwi eod check --unfix")
             elif not done["fixed"]:
                 print("Connector tools are allowed by their names. To fix today's list, so a tool a connector adds "
                       "later is denied until you accept it: pwi eod check --accept")
@@ -726,6 +735,7 @@ def main():
     checking = agent.add_parser("check", help="which tools it gets")
     checking.add_argument("--allow", action="append", metavar="TOOL", help="allow this tool too")
     checking.add_argument("--block", action="append", metavar="TOOL", help="deny this tool")
+    checking.add_argument("--unfix", action="store_true", help="go back to allowing connector tools by their names")
     checking.add_argument("--accept", action="store_true",
                           help="fix the connector tools allowed to today's list; new ones are denied until accepted")
     running = agent.add_parser("run", help="run it now")

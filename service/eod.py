@@ -269,7 +269,15 @@ def discover(s, cwd):
     return init
 
 
-def check(db, allow=(), block=(), accept=False):
+def seen_tools():
+    """Connector tools past runs called and were allowed, by name (kept by the hook)."""
+    try:
+        return set(json.loads((paths.DATA_DIR / "eod_seen_tools.json").read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def check(db, allow=(), block=(), accept=False, unfix=False):
     """Works out the tool list and saves it; returns what the run would get, by server. With accept, the connector
     tools that pass the naming rules now become the fixed list: from then on a tool a connector adds, or one that
     wasn't there today, is denied until I accept again."""
@@ -287,8 +295,20 @@ def check(db, allow=(), block=(), accept=False):
     names = [n for n in names if n]
     by_rules, _ = classify(names, overrides)
     accepted = s["accepted"]
+    if unfix:
+        accepted = None
+        store.set_setting(db, "eod.accepted", None)
+        store.set_setting(db, "eod.accepted_at", None)
+        s["accepted"] = None
     if accept:
-        accepted = sorted(n for n in by_rules if is_connector(n))
+        # Connectors load after Claude Code reports its tools, so the ones visible now are joined by the ones past
+        # runs really used. With none of either there's nothing to fix, and fixing an empty list would deny them all.
+        used, _ = classify(sorted(seen_tools()), overrides)
+        accepted = sorted({n for n in by_rules if is_connector(n)} | {n for n in used if is_connector(n)})
+        if not accepted:
+            raise EodError("No connector tools to fix the list from: none is loaded right now, and no end-of-day run "
+                           "has used one since this version was installed. Run this again after the next run. "
+                           "Nothing was changed.")
         store.set_setting(db, "eod.accepted", json.dumps(accepted))
         store.set_setting(db, "eod.accepted_at", store.now())
         db.execute("INSERT INTO audit_log (at, actor, action, item_type, item_id, count) VALUES (?, 'me', 'settings',"

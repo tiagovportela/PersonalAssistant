@@ -620,6 +620,27 @@ def main():
           and "mcp__claude_ai_Gmail__get_thread" in later_check["blocked"]
           and "mcp__pwi__get_day" in later_check["allowed"] and eod.check(db, accept=True)["new"] == [])
     store.set_setting(db, "eod.accepted", None)
+    seen_file = paths.DATA_DIR / "eod_seen_tools.json"
+    seen_file.unlink(missing_ok=True)
+    hook_says("mcp__claude_ai_Late__search_docs", json.dumps({"overrides": {}}))
+    hook_says("mcp__claude_ai_Late__send_mail", json.dumps({"overrides": {}}))
+    check("the hook remembers the connector tools a run used and was allowed, by name only",
+          json.loads(seen_file.read_text()) == ["mcp__claude_ai_Late__search_docs"])
+    late = eod.check(db, accept=True)
+    check("accepting also fixes the tools past runs used, since connectors load after the check",
+          "mcp__claude_ai_Late__search_docs" in json.loads(store.setting(db, "eod.accepted")) and late["fixed"])
+    check("--unfix goes back to names", eod.check(db, unfix=True)["fixed"] is False and store.setting(db, "eod.accepted") is None)
+    real_discover, real_seen = eod.discover, eod.seen_tools
+    eod.discover = lambda s, cwd: {"tools": ["Read", "mcp__pwi__get_day"], "mcp_servers": [{"name": "pwi", "status": "connected"}]}
+    eod.seen_tools = lambda: set()
+    try:
+        eod.check(db, accept=True)
+        check("with no connector tool loaded or used, accepting is refused and changes nothing", False)
+    except eod.EodError as e:
+        check("with no connector tool loaded or used, accepting is refused and changes nothing",
+              "Nothing was changed" in str(e) and store.setting(db, "eod.accepted") is None)
+    finally:
+        eod.discover, eod.seen_tools = real_discover, real_seen
 
     # what each run used
     record = dict(db.execute("SELECT r.* FROM run_records r JOIN eod_runs e ON e.id = r.run_id AND r.kind = 'eod'"
