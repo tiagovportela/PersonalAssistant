@@ -38,7 +38,8 @@ for cid, body in re.findall(r'<claim id="([^"]+)"[^>]*>(.*?)</claim>', prompt, r
     if "Retry three times" in body:
         out.append({"claim_id": cid, "verdict": "supported", "quote": "retry failed invoices three times"})
     elif "Use Redis" in body:
-        out.append({"claim_id": cid, "verdict": "not_supported", "quote": "keep SQLite, no Redis"})
+        out.append({"claim_id": cid, "verdict": "not_supported", "quote": "keep SQLite, no Redis",
+                    "why": "The commit keeps SQLite and rules Redis out."})
     elif "Invented" in body:
         out.append({"claim_id": cid, "verdict": "supported", "quote": "a sentence that is nowhere in the evidence"})
     else:
@@ -167,6 +168,17 @@ def main():
           and r["false_alarm_interval"][0] < 0.5 < r["false_alarm_interval"][1])
     check("a small sample gives a wide range, as it should",
           checker.wilson(16, 20)[1] - checker.wilson(16, 20)[0] > checker.wilson(80, 100)[1] - checker.wilson(80, 100)[0])
+    shown = {d["claim_id"]: d for d in checker.disagreements(db)}
+    check("--show lists each disagreement, not the agreements, with both verdicts, the quote and the evidence",
+          set(shown) == {"clm_inv"} and shown["clm_inv"]["said"] == "supported" and shown["clm_inv"]["mine"] == "supported"
+          and shown["clm_inv"]["checker"] == "cant_tell" and not shown["clm_inv"]["quote_found"]
+          and any("three times" in e for e in shown["clm_inv"]["evidence"]))
+    check("the checker's reason is kept beside its verdict",
+          db.execute("SELECT why FROM claim_checks WHERE claim_id = 'clm_bad'").fetchone()[0]
+          == "The commit keeps SQLite and rules Redis out.")
+    check("--again checks claims that already have a verdict, and the report reads the latest one",
+          checker.run(db, labelled=True, again=True)["claims"] == 5 and set(d["claim_id"] for d in checker.disagreements(db))
+          == {"clm_inv"})
     check("kappa is 1 for full agreement and 0 for agreement no better than chance",
           checker.kappa([(True, True), (False, False)]) == 1.0
           and checker.kappa([(True, True), (True, False), (False, True), (False, False)]) == 0.0)

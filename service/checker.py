@@ -198,21 +198,22 @@ def check_batch(db, s, packets):
         found = bool(quote) and quote_found(quote, p["evidence_text"])
         final = verdict if verdict == "cant_tell" or found else "cant_tell"
         db.execute("INSERT INTO claim_checks (claim_id, version, checked_at, model, verdict, said, quote, quote_found,"
-                   " evidence, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   " evidence, run_id, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (p["claim_id"], p["version"], store.now(), s["model"], final, verdict if v else "no_answer",
-                    quote, int(found), p["evidence"], record_id))
+                    quote, int(found), p["evidence"], record_id, str(v.get("why") or "")[:400] or None))
         stored.append({"claim_id": p["claim_id"], "verdict": final, "said": verdict if v else "no_answer",
                        "quote_found": found, "evidence": p["evidence"]})
     return stored, (result or {}).get("total_cost_usd"), ended
 
 
-def to_check(db, model, claim_ids=None, labelled=False, since=None):
-    """Current claims this model hasn't checked at their current version: the ones named, my blind-labelled ones,
-    or those proposed since a time. Only claims Claude may see; session notes aren't claims to check."""
+def to_check(db, model, claim_ids=None, labelled=False, since=None, again=False):
+    """Current claims this model hasn't checked at their current version (or all of them, again): the ones named,
+    my blind-labelled ones, or those proposed since a time. Only claims Claude may see; session notes aren't
+    claims to check."""
     rows = db.execute("SELECT * FROM claims_for_claude WHERE type IN ('decision', 'commitment', 'blocker', 'fact')"
-                      " AND NOT EXISTS (SELECT 1 FROM claim_checks k WHERE k.claim_id = claims_for_claude.id"
-                      " AND k.version = claims_for_claude.version AND k.model = ?) ORDER BY first_proposed_at",
-                      (model,)).fetchall()
+                      + ("" if again else " AND NOT EXISTS (SELECT 1 FROM claim_checks k WHERE k.claim_id ="
+                         " claims_for_claude.id AND k.version = claims_for_claude.version AND k.model = ?)")
+                      + " ORDER BY first_proposed_at", () if again else (model,)).fetchall()
     if claim_ids is not None:
         rows = [r for r in rows if r["id"] in set(claim_ids)]
     if labelled:
@@ -223,7 +224,7 @@ def to_check(db, model, claim_ids=None, labelled=False, since=None):
     return rows
 
 
-def run(db, claim_ids=None, labelled=False, since=None, limit=None, each=None):
+def run(db, claim_ids=None, labelled=False, since=None, limit=None, each=None, again=False):
     """Checks the claims that need it, in batches. Claims resting only on online items are stored as can't tell,
     without a run: the checker can't see their content. Returns a summary."""
     s = settings(db)
@@ -232,7 +233,7 @@ def run(db, claim_ids=None, labelled=False, since=None, limit=None, each=None):
     if s["writer"] and s["model"].lower() == s["writer"].lower():
         raise eod.EodError("The checker's model is the writer's. Pick another with: pwi check model ID")
     s["claude"] = eod.find_claude(s["claude"])
-    rows = to_check(db, s["model"], claim_ids, labelled, since)[:limit]
+    rows = to_check(db, s["model"], claim_ids, labelled, since, again)[:limit]
     packets = [packet(db, r) for r in rows]
     summary = {"claims": len(packets), "runs": 0, "cost_usd": 0.0, "online_only": 0, "failed_runs": 0, "verdicts": {}}
     readable = []
@@ -324,6 +325,29 @@ def report(db, model=None):
         "kappa": kappa([(m == "not_supported", flagged(t)) for m, t, _ in judged if m in ("supported", "not_supported")]),
         "table": table,
     }
+
+
+def disagreements(db, model=None):
+    """Each claim where the checker's latest verdict differs from my blind label, with what both saw: the claim, its
+    evidence as the checker got it, the checker's verdict, what it said before the quote check, its quote and reason."""
+    labels = eval_claims.load()
+    model = model or settings(db)["model"]
+    latest = {}
+    for r in db.execute("SELECT * FROM claim_checks WHERE model = ? ORDER BY id", (model,)):
+        latest[(r["claim_id"], r["version"])] = r
+    found = []
+    for key, r in latest.items():
+        mine = labels.get(key)
+        if mine is None or mine == "cant_tell" or r["evidence"] in ("online", "none") or mine == r["verdict"]:
+            continue
+        claim = db.execute("SELECT * FROM claims_for_claude WHERE id = ? AND version = ?", key).fetchone()
+        if claim is None:
+            continue
+        found.append({"claim_id": key[0], "type": claim["type"], "text": claim["text"], "mine": mine,
+                      "checker": r["verdict"], "said": r["said"], "quote": r["quote"], "quote_found": bool(r["quote_found"]),
+                      "why": r["why"], "evidence": [t for _, t in evidence_items(db, key[0], key[1])]})
+    order = {"not_supported": 0, "cant_tell": 1, "partly": 2, "supported": 3}
+    return sorted(found, key=lambda d: (order.get(d["checker"], 9), d["claim_id"]))
 
 
 def label_count():

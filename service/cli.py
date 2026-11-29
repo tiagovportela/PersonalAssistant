@@ -206,7 +206,7 @@ def check_command(db, args):
                     counts[v["verdict"]] = counts.get(v["verdict"], 0) + 1
                 print(f"  {len(stored)} claims: " + ", ".join(f"{n} {v.replace('_', ' ')}" for v, n in sorted(counts.items()))
                       + (f", ${cost:.2f}" if cost else "") + (f" [run ended: {ended}]" if ended else ""), flush=True)
-            done = checker.run(db, labelled=args.labelled, limit=args.limit, each=show)
+            done = checker.run(db, labelled=args.labelled, limit=args.limit, each=show, again=args.again)
             if not done["claims"]:
                 print("Nothing to check: every claim" + (" you labelled" if args.labelled else "")
                       + " has a verdict from this model at its current version.")
@@ -238,6 +238,26 @@ def check_command(db, args):
             if r["online_only"] or r["i_couldnt_tell"]:
                 print(f"  Not compared: {r['online_only']} resting only on online items (the layer keeps no content), "
                       f"{r['i_couldnt_tell']} where you couldn't tell.")
+            if args.show:
+                found = checker.disagreements(db)
+                print(f"\n{len(found)} claims where the checker differs from you:" if found else "\nNo disagreements.")
+                for d in found:
+                    print(f"\n--- {d['claim_id']} ({d['type']}): you said {d['mine'].replace('_', ' ')}, "
+                          f"the checker {d['checker'].replace('_', ' ')}"
+                          + (f" (it said {d['said'].replace('_', ' ')}, but its quote isn't in the evidence)"
+                             if d["said"] != d["checker"] and d["said"] not in ("no_answer", "not_asked") else "")
+                          + (" (it gave no verdict for this claim)" if d["said"] == "no_answer" else ""))
+                    print(f"  Claim: {d['text']}")
+                    if d["why"]:
+                        print(f"  Its reason: {d['why']}")
+                    if d["quote"]:
+                        print(f"  Its quote: \"{d['quote'][:300]}\"")
+                    print("  Evidence it saw:")
+                    for item in d["evidence"]:
+                        lines = [line for line in item.splitlines() if line.strip()]
+                        print("    - " + " / ".join(lines)[:400])
+                if found and not any(d["why"] for d in found):
+                    print("\nThese verdicts were made before reasons were kept. To get them: pwi check run --labelled --again")
             print("Shadow mode: these verdicts change nothing you see until you decide they're good enough.")
     except eod.EodError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -647,7 +667,9 @@ def main():
     check_run = check_steps.add_parser("run", help="check claims that have no verdict yet, in shadow mode")
     check_run.add_argument("--labelled", action="store_true", help="only claims I labelled blind")
     check_run.add_argument("--limit", type=int, help="at most this many claims")
-    check_steps.add_parser("report", help="the checker against my blind labels")
+    check_run.add_argument("--again", action="store_true", help="check them again, even those with a verdict")
+    check_steps.add_parser("report", help="the checker against my blind labels").add_argument(
+        "--show", action="store_true", help="list each disagreement: the claim, its evidence, the checker's quote and reason")
     pages = commands.add_parser("wiki", help="the knowledge wiki").add_subparsers(dest="step", required=True)
     compiling = pages.add_parser("compile", help="update the wiki pages that need it")
     compiling.add_argument("--page", action="append", metavar="ID", help="this page (repeat for more)")
