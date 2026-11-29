@@ -40,7 +40,7 @@ import notes_check
 import paths
 import review
 import store
-from tool_rules import FILE_EDITS, classify, reads_only, words  # noqa: F401  (used by tests and check)
+from tool_rules import FILE_EDITS, classify, is_connector, reads_only, words  # noqa: F401  (used by tests and check)
 
 HERE = Path(__file__).resolve().parent
 AGENT = HERE.parent / "contracts" / "agent"
@@ -70,7 +70,9 @@ def settings(db):
     return {"vault": store.setting(db, "eod.vault"), "folder": store.setting(db, "eod.folder", "Work"),
             "at": store.setting(db, "eod.at", "19:30"), "days": store.setting(db, "eod.days", "Mon..Fri"),
             "claude": store.setting(db, "eod.claude"), "model": store.setting(db, "eod.model"),
-            "overrides": json.loads(store.setting(db, "eod.overrides", '{"allow": [], "block": []}'))}
+            "overrides": json.loads(store.setting(db, "eod.overrides", '{"allow": [], "block": []}')),
+            # The connector tools I accepted; None until I fix the list with pwi eod check --accept.
+            "accepted": json.loads(store.setting(db, "eod.accepted", "null"))}
 
 
 def settings_or_none():
@@ -267,8 +269,10 @@ def discover(s, cwd):
     return init
 
 
-def check(db, allow=(), block=()):
-    """Works out the tool list and saves it; returns what the run would get, by server."""
+def check(db, allow=(), block=(), accept=False):
+    """Works out the tool list and saves it; returns what the run would get, by server. With accept, the connector
+    tools that pass the naming rules now become the fixed list: from then on a tool a connector adds, or one that
+    wasn't there today, is denied until I accept again."""
     s = settings(db)
     overrides = s["overrides"]
     for name in allow:
@@ -280,13 +284,26 @@ def check(db, allow=(), block=()):
     store.set_setting(db, "eod.overrides", json.dumps(overrides))
     init = discover(s, notes_dir(s))
     names = [t if isinstance(t, str) else (t or {}).get("name") for t in init.get("tools") or []]
-    allowed, blocked = classify([n for n in names if n], overrides)
+    names = [n for n in names if n]
+    by_rules, _ = classify(names, overrides)
+    accepted = s["accepted"]
+    if accept:
+        accepted = sorted(n for n in by_rules if is_connector(n))
+        store.set_setting(db, "eod.accepted", json.dumps(accepted))
+        store.set_setting(db, "eod.accepted_at", store.now())
+        db.execute("INSERT INTO audit_log (at, actor, action, item_type, item_id, count) VALUES (?, 'me', 'settings',"
+                   " 'eod', 'accepted_tools', ?)", (store.now(), len(accepted)))
+    if accepted is not None:  # a tool I allowed by name counts as accepted
+        accepted = sorted(set(accepted) | set(overrides["allow"]))
+    allowed, blocked = classify(names, overrides, accepted)
+    new = sorted(set(by_rules) - set(allowed))
     servers = [{"name": m.get("name"), "status": m.get("status")} for m in init.get("mcp_servers") or []]
     store.set_setting(db, "eod.tools", json.dumps({"checked_at": store.now(), "allowed": allowed, "blocked": blocked,
                                                     "servers": servers,
                                                     "claude_version": init.get("claude_code_version") or init.get("version"),
-                                                    "default_model": init.get("model")}))
-    return {"allowed": allowed, "blocked": blocked, "servers": servers,
+                                                    "default_model": init.get("model"), "new": new,
+                                                    "fixed": accepted is not None}))
+    return {"allowed": allowed, "blocked": blocked, "servers": servers, "new": new, "fixed": accepted is not None,
             "pwi_connected": any(m["name"] == "pwi" and m["status"] == "connected" for m in servers)}
 
 
@@ -295,7 +312,7 @@ def edit_rule(folder):
     return f"Edit(/{Path(folder).resolve()}/**)"
 
 
-def hook_settings(overrides):
+def hook_settings(overrides, accepted=None):
     """Claude Code settings with a PreToolUse hook on MCP tools. The allow list is built from the tools Claude Code
     reports at startup, when claude.ai connectors may still be connecting, so their tools aren't on it and dontAsk
     would deny them. The hook decides each MCP call as it happens, by the same rules and my overrides. It fails
@@ -304,7 +321,8 @@ def hook_settings(overrides):
     hook = installed if installed.exists() else HERE / "eod_hook.py"
     paths.RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     policy = paths.RUNTIME_DIR / "eod-policy.json"
-    policy.write_text(json.dumps({"overrides": overrides or {}}))
+    policy.write_text(json.dumps({"overrides": overrides or {},
+                                  "accepted": None if accepted is None else sorted(set(accepted) | set((overrides or {}).get("allow", [])))}))
     path = paths.RUNTIME_DIR / "eod-settings.json"
     command = f'"{sys.executable}" -I "{hook}" "{policy}"'
     path.write_text(json.dumps({"hooks": {"PreToolUse": [
@@ -317,7 +335,7 @@ def claude_argv(s, allowed, blocked, edits_in, hook=False):
     return [s["claude"], "-p", "--output-format", "json", "--permission-mode", "dontAsk",
             *(["--model", s["model"]] if s.get("model") else []),
             "--mcp-config", str(bridge_config()),
-            *(["--settings", str(hook_settings(s["overrides"]))] if hook else []),
+            *(["--settings", str(hook_settings(s["overrides"], s.get("accepted")))] if hook else []),
             "--allowedTools", *allowed, *([edit_rule(edits_in)] if edits_in else []),
             "--disallowedTools", *sorted(set(blocked) | {"Bash", "WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"})]
 
@@ -466,6 +484,9 @@ def run(db, day=None, force=False, post=True):
         result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
                             hook=True)
         detail = run_detail(result)
+        if tools.get("new"):
+            detail += (f"; {len(tools['new'])} connector tools not on my accepted list were denied "
+                       f"({', '.join(tools['new'][:3])}{'…' if len(tools['new']) > 3 else ''}): pwi eod check --accept")
         record_run(db, "eod", run_id, s, prompt, result)
     except EodError as e:
         status, detail = "failed", str(e)
@@ -605,7 +626,9 @@ def status(db):
         " ORDER BY e.id DESC LIMIT 5")]
     waiting = db.execute("SELECT COUNT(*) FROM review_items i JOIN review_batches b ON b.id = i.batch_id"
                          " WHERE b.status = 'open' AND i.answer IS NULL").fetchone()[0]
+    import retention
     return {"settings": s, "timers": all((UNIT_DIR / t).exists() for t in TIMERS), "tools": tools, "runs": runs,
+            "expiring": retention.expiring(db), "accepted_at": store.setting(db, "eod.accepted_at"),
             "held": notes_check.held(Path(s["vault"]) / s["folder"]) if s["vault"] else [],
             "waiting": waiting, "chat_app": chat_app.connected(), "review_space": review.review_space(db),
             "chat_app_error": store.setting(db, "chat_app.last_error"),

@@ -463,13 +463,22 @@ def eod_command(db, args):
                 print(f"Unattended runs now use {pinned}. Each run records the models that answered." if pinned else
                       "The pin is removed: unattended runs use Claude Code's default.")
         elif args.step == "check":
-            done = eod.check(db, args.allow or (), args.block or ())
+            done = eod.check(db, args.allow or (), args.block or (), accept=args.accept)
             print("Connected: " + ", ".join(f"{m['name']} ({m['status']})" for m in done["servers"]))
             if not done["pwi_connected"]:
                 print("  The layer isn't connected: is the service running? systemctl --user status pwi")
             print(f"Allowed ({len(done['allowed'])}): " + ", ".join(done["allowed"]))
             print(f"Denied ({len(done['blocked'])}): " + ", ".join(done["blocked"]))
             print("Edits: only inside the notes folder. Change a tool with --allow NAME or --block NAME.")
+            if args.accept:
+                print("Connector tools: this list is now fixed. A tool a connector adds later is denied until you "
+                      "run pwi eod check --accept again.")
+            elif not done["fixed"]:
+                print("Connector tools are allowed by their names. To fix today's list, so a tool a connector adds "
+                      "later is denied until you accept it: pwi eod check --accept")
+            elif done["new"]:
+                print(f"Not accepted yet, so denied ({len(done['new'])}): " + ", ".join(done["new"]))
+                print("  They read only, by their names. Accept today's list with: pwi eod check --accept")
         elif args.step == "run" and (args.start or args.end):
             if args.day or not (args.start and args.end):
                 print("error: give --from and --to together, without --day", file=sys.stderr)
@@ -514,7 +523,13 @@ def eod_command(db, args):
             tools = s["tools"]
             if tools:
                 print(f"Tools (checked {tools['checked_at']}): {len(tools['allowed'])} allowed, "
-                      f"{len(tools['blocked'])} denied.")
+                      f"{len(tools['blocked'])} denied."
+                      + (f" Connector tools fixed on {s['accepted_at']}" + (f"; {len(tools['new'])} new ones denied: "
+                         "pwi eod check --accept" if tools.get("new") else ".") if tools.get("fixed")
+                         else " Connector tools go by name; fix the list with pwi eod check --accept."))
+            if s["expiring"]:
+                print(f"{len(s['expiring'])} unconfirmed claims will be deleted by retention from "
+                      f"{s['expiring'][0]['expires_on']} unless answered; the Chat review lists them first.")
             print("Chat review: " + ("waiting for a direct message with the app" if s["chat_app"] and not s["review_space"]
                                      else f"{s['waiting']} claims waiting" if s["chat_app"] else "the app isn't connected"))
             if s["chat_app_error"]:
@@ -648,6 +663,8 @@ def main():
     checking = agent.add_parser("check", help="which tools it gets")
     checking.add_argument("--allow", action="append", metavar="TOOL", help="allow this tool too")
     checking.add_argument("--block", action="append", metavar="TOOL", help="deny this tool")
+    checking.add_argument("--accept", action="store_true",
+                          help="fix the connector tools allowed to today's list; new ones are denied until accepted")
     running = agent.add_parser("run", help="run it now")
     running.add_argument("--day", help="the workday, YYYY-MM-DD (default: today, or the last workday before noon)")
     running.add_argument("--from", dest="start", metavar="DAY",

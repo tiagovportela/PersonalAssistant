@@ -156,10 +156,25 @@ def main():
     later = NOW + 100 * 86400
     counts = retention.run(paths.STORE_PATH, now=later)
     remaining = {r[0] for r in db.execute("SELECT id FROM claims")}
+    soon = retention.expiring(db, later)
+    check("no silent expiry: unconfirmed claims past retention are first listed as expiring, with the day, and kept",
+          {unconfirmed, online, secret_claim} <= remaining and counts["unconfirmed_claims"] == 0
+          and {c["id"] for c in soon} == {unconfirmed, online, secret_claim}
+          and all(c["expires_on"] == store.utc(later + 7 * 86400)[:10] for c in soon))
+    listed = call("list_unconfirmed")
+    check("list_unconfirmed says which claims are about to go, and never names a confidential one",
+          {c["claim_id"] for c in listed.get("expiring_soon", [])} == {unconfirmed, online}
+          and any("expiring_soon" in g for g in listed["gaps"]))
+    db.execute("DELETE FROM audit_log WHERE actor = 'retention' AND item_type = 'run'")
+    early = retention.run(paths.STORE_PATH, now=later + 3 * 86400)
+    check("they aren't deleted before a week of warning", early["unconfirmed_claims"] == 0)
+    counts2 = retention.run(paths.STORE_PATH, now=later + 7 * 86400)
+    counts["unconfirmed_claims"] = counts2["unconfirmed_claims"]
+    remaining = {r[0] for r in db.execute("SELECT id FROM claims")}
     check("events past their retention are deleted, for every source kind",
           counts["events:git_repo"] >= 2 and counts["events:claude_code"] == 1
           and db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0)
-    check("unconfirmed claims and unconfirmed session notes past retention are deleted",
+    check("after a week listed, unconfirmed claims past retention are deleted; unconfirmed session notes go as before",
           unconfirmed not in remaining and online not in remaining and secret_claim not in remaining
           and note not in remaining and counts["unconfirmed_claims"] == 3 and counts["session_notes"] == 1)
     check("confirmed claims are kept, and retracted ones stay for history", {confirmed, retracted} <= remaining)

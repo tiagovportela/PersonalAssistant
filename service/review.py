@@ -24,7 +24,10 @@ import chat_app
 import google_signin as google
 import store
 import writes
-from reads import claims as open_claims, evidence_list
+from reads import claims as open_claims, evidence_list, rests_on
+
+ORIGIN_WORDS = {"mine": "my own work", "others": "a colleague's commit", "web": "a page I visited",
+                "online": "mail, chat or documents"}
 
 log = logging.getLogger("pwi")
 PER_CARD = 5  # claims per card message, as the chat review shows them 5 at a time
@@ -141,6 +144,9 @@ def section(db, item, today):
     details = [f"{k} {esc(v)}" for k, v in (("Due", shown["due_at"]), ("Owner", shown["owner"]),
                                             ("With", shown["counterparty"])) if v]
     details.append(LABELS.get(shown["status"], shown["status"]))
+    origins = rests_on(evidence_list(db, item["claim_id"], item["version"]))
+    if origins:
+        details.append("Rests on " + ", ".join(ORIGIN_WORDS[o] for o in origins))
     widgets.append({"decoratedText": {"text": " · ".join(details), "wrapText": True}})
     proof = evidence_text(db, item["claim_id"], item["version"])
     if proof:
@@ -173,8 +179,11 @@ def message_id(batch_id, position):
 def pending(db):
     """What the chat review lists: every claim proposed or disputed, session notes aside. Oldest first: by the
     day it's about, then when it was proposed."""
-    return open_claims(db, "status IN ('proposed', 'disputed') AND type <> 'session_note'",
-                       order="COALESCE(about_day, substr(first_proposed_at, 1, 10)), first_proposed_at, seq")
+    waiting = open_claims(db, "status IN ('proposed', 'disputed') AND type <> 'session_note'",
+                          order="COALESCE(about_day, substr(first_proposed_at, 1, 10)), first_proposed_at, seq")
+    import retention
+    soon = {c["id"] for c in retention.expiring(db)}  # what retention is about to delete comes first
+    return sorted(waiting, key=lambda c: c["claim_id"] not in soon)
 
 
 def post_text(app, space, text, mid=None):
@@ -231,7 +240,19 @@ def header(db, batch):
             f"{len(items)} claim{'s' if len(items) != 1 else ''} to confirm"
             + (f", {earlier} from earlier days" if earlier else "") + ". Answer each with its buttons."
             + (f" {later} more will follow once these are answered." if later else "")
+            + expiry_line(db)
             + (f"\nNotes: {folder}/Daily/{batch['day']}" if folder else ""))
+
+
+def expiry_line(db):
+    """A line for the review's header when unconfirmed claims are about to be deleted by retention."""
+    import retention
+    soon = retention.expiring(db)
+    if not soon:
+        return ""
+    first = min(c["expires_on"] for c in soon)
+    return (f"\n{len(soon)} unconfirmed claim{'s' if len(soon) != 1 else ''} will be deleted from {first} unless "
+            "answered: they come first.")
 
 
 def post_once(db, app, batch, body, mid):

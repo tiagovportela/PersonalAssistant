@@ -145,16 +145,38 @@ def browsing(db, first, last, project=None, max_pages=MAX_PAGES):
 
 def evidence_list(db, claim_id, version):
     rows = db.execute(
-        "SELECT ev.*, a.kind AS artifact_kind, a.title, a.url FROM claim_evidence ce"
+        "SELECT ev.*, a.kind AS artifact_kind, a.title, a.url, e.actor, e.type AS event_type FROM claim_evidence ce"
         " JOIN evidence ev ON ev.id = ce.evidence_id LEFT JOIN artifacts a ON a.id = ev.artifact_id"
+        " LEFT JOIN events e ON e.id = ev.event_id"
         " WHERE ce.claim_id = ? AND ce.version = ? ORDER BY ev.id", (claim_id, version))
     items = []
     for r in rows:
         item = {"evidence_id": r["id"], "event_id": r["event_id"], "artifact_id": r["artifact_id"],
                 "artifact_kind": r["artifact_kind"], "title": r["title"], "url": r["url"],
-                "read_at": r["read_at"], "expired_at": r["expired_at"], "quote": r["quote"]}
+                "read_at": r["read_at"], "expired_at": r["expired_at"], "quote": r["quote"],
+                "origin": origin_of(r["event_type"], r["actor"], r["artifact_id"])}
         items.append({k: v for k, v in item.items() if v is not None})
     return items
+
+
+ORIGINS = ("mine", "others", "web", "online")
+
+
+def origin_of(event_type, actor, artifact_id):
+    """Where a piece of evidence came from, worked out by code, never by Claude: 'mine' (my own commits, pushes and
+    sessions), 'others' (a colleague's commit), 'web' (a page I visited), or 'online' (mail, chat, a document or a
+    task read through a connector: the layer can't tell who wrote it, so it's never counted as mine)."""
+    if event_type:
+        if event_type == "firefox.visit":
+            return "web"
+        return "mine" if actor == "me" else "others"
+    return "online" if artifact_id else None
+
+
+def rests_on(evidence):
+    """The origins a claim's evidence has, strongest first."""
+    found = {e.get("origin") for e in evidence}
+    return [o for o in ORIGINS if o in found]
 
 
 def claim_item(db, c, today=None):
@@ -166,6 +188,7 @@ def claim_item(db, c, today=None):
     if today:
         item["age_days"] = (today - date.fromisoformat(c["first_proposed_at"][:10])).days
     item["evidence"] = evidence_list(db, c["id"], c["version"])
+    item["rests_on"] = rests_on(item["evidence"])
     return item
 
 
@@ -641,6 +664,13 @@ def search(db, args):
     return result
 
 
+def expiring_soon(db):
+    """Unconfirmed claims retention is about to delete, with the day: so they're answered, not lost silently."""
+    import retention  # here: retention imports nothing from this module, but keep the tools' imports light
+    visible = {r[0] for r in db.execute("SELECT id FROM claims_for_claude")}
+    return [{"claim_id": c["id"], "expires_on": c["expires_on"]} for c in retention.expiring(db) if c["id"] in visible]
+
+
 def list_unconfirmed(db, args):
     today = date.today()
     where, params = ["status IN ('proposed', 'disputed')", "type <> 'session_note'"], []
@@ -671,9 +701,15 @@ def list_unconfirmed(db, args):
               "possible_contradictions": conflicts, "found": bool(waiting or missing or conflicts)}
     if conflict_count > len(conflicts):
         result["possible_contradictions_count"] = conflict_count
+    soon = expiring_soon(db)
+    if soon:
+        result["expiring_soon"] = soon
+        result.setdefault("gaps", []).append(
+            f"{len(soon)} unconfirmed claims in expiring_soon will be deleted by retention on their expires_on day "
+            "unless I confirm, correct or retract them: show me those first.")
     if not result["found"]:
-        result["gaps"] = ["Nothing is waiting: no unconfirmed claims or possible contradictions, and every day with "
-                          "Claude Code sessions has a note."]
+        result.setdefault("gaps", []).append("Nothing is waiting: no unconfirmed claims or possible contradictions, and every day with "
+                          "Claude Code sessions has a note.")
     return result
 
 

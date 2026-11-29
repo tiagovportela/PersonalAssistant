@@ -163,7 +163,8 @@ def main():
     embedded = re.search(r'<script type="application/json" id="pwi-page">(.*?)</script>', atlas, re.S).group(1)
     check("the page's data is inline and in pages/<id>.json, the same as get_wiki_page returns",
           json.loads(embedded) == json.loads(files["pages/atlas.json"])
-          and json.loads(embedded)["content"][0]["blocks"][0]["label"] == "verified")
+          and json.loads(embedded)["content"][0]["blocks"][0]["label"] == "repo"
+          and json.loads(embedded)["content"][0]["blocks"][1]["label"] == "verified")
     check("generated sections render: decisions by month, commitments, where it lives",
           f'<h3 class="month">{D1[:7]}</h3>' in atlas
           and "Send Ana the design" in atlas and "I owe ana@example.com" in atlas and "acme/atlas" in atlas)
@@ -201,7 +202,7 @@ def main():
     md = files["pages/atlas.md"]
     check("a page as Markdown: its title, summary, labels as words, sources, and page links to other .md files",
           md.startswith("# atlas\n\n> Offline maps.") and "Atlas renders **offline maps**, see [Beta](beta.md)" in md
-          and "[the spec](<https://example.com/spec>)" in md and "[verified] (sources: `atlas@" in md
+          and "[the spec](<https://example.com/spec>)" in md and "[repo] (sources: `atlas@" in md
           and "- Tiles live in `sqlite` on the device. [verified]" in md and "## Commitments" in md
           and "Send Ana the design [unconfirmed] (I owe ana@example.com" in md)
     drawn_files = sorted(k for k in files if k.startswith("diagrams/"))
@@ -216,7 +217,7 @@ def main():
     rows = [json.loads(line) for line in files["statements.jsonl"].splitlines()]
     check("statements.jsonl has one line per statement, diagram and image, with page, section, label and sources",
           {(r["page"], r["kind"]) for r in rows} == {("atlas", "statement"), ("atlas", "diagram"), ("atlas", "image")}
-          and any(r["text"].startswith("Atlas renders") and r["label"] == "verified" and r["section"] == "overview"
+          and any(r["text"].startswith("Atlas renders") and r["label"] == "repo" and r["section"] == "overview"
                   and r["cites"] and r["md"] == "pages/atlas.md" for r in rows)
           and any(r["kind"] == "diagram" and r["svg"] == "diagrams/atlas.arch.svg" and r["as_text"] for r in rows)
           and "<" not in files["statements.jsonl"])

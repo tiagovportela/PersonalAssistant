@@ -552,6 +552,10 @@ def main():
           and hook_says("mcp__claude_ai_Gmail__create_label") == "deny"
           and hook_says("mcp__claude_ai_Gmail__send_message") == "deny"
           and hook_says("mcp__pwi__set_claim_status") == "deny" and hook_says("mcp__pwi__get_day") == "allow")
+    check("with a fixed list, the hook denies a connector tool that isn't on it, even one that only reads",
+          hook_says("mcp__claude_ai_Gmail__get_thread", json.dumps({"overrides": {}, "accepted": ["mcp__claude_ai_Gmail__search_threads"]})) == "deny"
+          and hook_says("mcp__claude_ai_Gmail__search_threads") == "allow" and hook_says("mcp__pwi__get_day") == "allow"
+          and hook_says("mcp__claude_ai_Gmail__send_message", json.dumps({"overrides": {}, "accepted": ["mcp__claude_ai_Gmail__send_message"]})) == "deny")
     check("the hook applies my overrides, and denies if it can't decide",
           hook_says("mcp__claude_ai_Gmail__search_threads", json.dumps({"overrides": {"block": ["mcp__claude_ai_Gmail__search_threads"]}})) == "deny"
           and hook_says("mcp__claude_ai_Gmail__get_thread", "not json") == "deny")
@@ -600,6 +604,22 @@ def main():
     del os.environ["FAKE_CLAUDE_FAIL"]
     check("a run where Claude fails is recorded as failed, with the reason", failed["status"] == "failed"
           and "stopped" in failed["detail"])
+
+    # the fixed connector tool list
+    before = eod.check(db)
+    fixed = eod.check(db, accept=True)
+    check("until I accept a list, connector tools go by their names; accepting fixes today's list",
+          before["fixed"] is False and fixed["fixed"] is True and fixed["new"] == []
+          and "mcp__claude_ai_Gmail__search_threads" in fixed["allowed"]
+          and set(json.loads(store.setting(db, "eod.accepted"))) == {n for n in fixed["allowed"] if eod.is_connector(n)})
+    store.set_setting(db, "eod.accepted", json.dumps([n for n in json.loads(store.setting(db, "eod.accepted"))
+                                                      if n != "mcp__claude_ai_Gmail__get_thread"]))
+    later_check = eod.check(db)
+    check("a read-only connector tool that isn't on my list is denied and reported as new, until I accept again",
+          later_check["new"] == ["mcp__claude_ai_Gmail__get_thread"]
+          and "mcp__claude_ai_Gmail__get_thread" in later_check["blocked"]
+          and "mcp__pwi__get_day" in later_check["allowed"] and eod.check(db, accept=True)["new"] == [])
+    store.set_setting(db, "eod.accepted", None)
 
     # what each run used
     record = dict(db.execute("SELECT r.* FROM run_records r JOIN eod_runs e ON e.id = r.run_id AND r.kind = 'eod'"
