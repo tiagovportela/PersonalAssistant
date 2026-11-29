@@ -425,7 +425,8 @@ def test_contradictions(db, call):
                         "to": {"type": "claim", "id": "clm_d1"}})
     superseded = call("set_claim_status", {"claim_id": "clm_d1", "status": "superseded", "reason": "replaced by clm_d2"})
     check("a claim I say was replaced is marked superseded and disappears from what Claude uses",
-          superseded["changed"] and "clm_d1" not in json.dumps(call("get_project", {"project": "billing"})))
+          superseded["changed"] and '"claim_id": "clm_d1"' not in json.dumps(call("get_project", {"project": "billing"}))
+          and '"replaces": ["clm_d1"]' in json.dumps(call("get_project", {"project": "billing"})))
     project = call("get_project", {"project": "billing"})
     check("get_project shows the project's open contradictions",
           {frozenset(c["claim_id"] for c in p["claims"]) for p in project["possible_contradictions"]}

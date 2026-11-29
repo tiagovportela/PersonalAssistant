@@ -126,6 +126,9 @@ export function Claims() {
   const projects = useLoad("projects");
   const [editing, setEditing] = useState(null);
   const setting = useAction(() => list.reload());
+  // A claim on the same subject as a current one: only my answer retires the old value.
+  const answerReplace = (c, replaced) =>
+    setting.run(() => api(`claims/${encodeURIComponent(c.claim_id)}/replace`, { method: "POST", body: { replaced } }));
   // After I correct or retract a claim: the offer to keep the reason as a rule. `version` is the one that was wrong.
   const [offer, setOffer] = useState(null);
   const offerFor = (c, answer) => setOffer({ claim_id: c.claim_id, version: c.version, answer, project: c.project || "" });
@@ -164,6 +167,20 @@ export function Claims() {
                   <td>
                     <span className="quiet">{TYPE_NAMES[c.type]}</span>{" "}
                     {c.labelled || c.hidden_from_claude ? <Redacted>{c.text}</Redacted> : c.text}
+                    {c.subject && (
+                      <div className="quiet">
+                        About {c.subject} · {c.relation}{c.true_from && `, from ${c.true_from}`}.
+                        {c.replaces?.map((o) => <span key={o.claim_id}> Replaces: “{o.text}”.</span>)}
+                        {c.replaced_by?.map((o) => <span key={o.claim_id}> Replaced by: “{o.text}”.</span>)}
+                      </div>
+                    )}
+                    {c.may_replace && (
+                      <div className="quiet">
+                        Same subject as “{c.may_replace.map((o) => o.text).join("”, “")}”.{" "}
+                        <button type="button" className="link" onClick={() => answerReplace(c, true)}>It replaces {c.may_replace.length > 1 ? "them" : "it"}</button>{" "}
+                        <button type="button" className="link" onClick={() => answerReplace(c, false)}>Both hold</button>
+                      </div>
+                    )}
                     <div className="quiet">
                       {c.evidence} piece{c.evidence === 1 ? "" : "s"} of evidence
                       {c.hidden_from_claude && ", hidden from Claude"}.{" "}

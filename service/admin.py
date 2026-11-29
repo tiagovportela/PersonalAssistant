@@ -20,6 +20,7 @@ import paths
 import retention
 import sources
 import store
+import subjects
 import writes
 from batch import CollectorError
 from reads import brief_event, fts_query
@@ -287,7 +288,27 @@ def claims(db, status=None, project=None, query=None, limit=200):
              "evidence": db.execute("SELECT COUNT(*) FROM claim_evidence WHERE claim_id = ? AND version = ?",
                                     (c["id"], c["version"])).fetchone()[0],
              "labelled": ("claim", c["id"]) in labelled,
-             "hidden_from_claude": c["id"] not in visible and c["status"] != "retracted"} for c in rows]
+             "hidden_from_claude": c["id"] not in visible and c["status"] != "retracted",
+             **subjects.of(db, c["id"]), **claim_pointers(db, c["id"])} for c in rows]
+
+
+def claim_pointers(db, claim_id):
+    """Beside a claim: the claims it replaced, the one that replaced it, and the ones it may replace, with their text."""
+    def texts(ids):
+        return [{"claim_id": i, "text": (db.execute("SELECT text FROM current_claims WHERE id = ?", (i,)).fetchone() or [""])[0]}
+                for i in ids]
+    found = subjects.pointers(db, claim_id)
+    waiting = [{"claim_id": r["id"], "text": r["text"]} for r in subjects.waiting(db, claim_id)]
+    return {**{k: texts(v) for k, v in found.items()}, **({"may_replace": waiting} if waiting else {})}
+
+
+def answer_replacement(db, claim_id, replaced):
+    """My answer in the frontend: the claim replaces the older ones on its subject, or both hold."""
+    if db.execute("SELECT 1 FROM current_claims WHERE id = ?", (claim_id,)).fetchone() is None:
+        raise Invalid(f"There's no claim {claim_id}.")
+    if not subjects.waiting(db, claim_id):
+        raise Invalid("Nothing is waiting to be replaced by this claim.")
+    return {"retired": transaction(db, lambda: subjects.answer(db, claim_id, bool(replaced)))}
 
 
 CLAIM_TYPES = ("decision", "commitment", "blocker", "fact")

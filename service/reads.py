@@ -15,6 +15,7 @@ from pathlib import Path
 
 import app_usage
 import contradictions
+import subjects
 from collect_claude_code import is_prompt
 from redact import redact
 
@@ -189,6 +190,13 @@ def claim_item(db, c, today=None):
         item["age_days"] = (today - date.fromisoformat(c["first_proposed_at"][:10])).days
     item["evidence"] = evidence_list(db, c["id"], c["version"])
     item["rests_on"] = rests_on(item["evidence"])
+    item.update(subjects.of(db, c["id"]))
+    replaces = subjects.pointers(db, c["id"]).get("replaces")
+    if replaces:
+        item["replaces"] = replaces
+    may = [r["id"] for r in subjects.waiting(db, c["id"])]
+    if may:
+        item["may_replace"] = may
     return item
 
 
