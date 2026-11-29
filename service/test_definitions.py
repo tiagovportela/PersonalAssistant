@@ -3,6 +3,8 @@
 Run: python3 -I service/test_definitions.py
 """
 
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -16,6 +18,8 @@ os.environ.update({"HOME": str(TMP), "XDG_DATA_HOME": str(TMP / "data"), "XDG_CO
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
 
+import app_usage  # noqa: E402
+import collect_git  # noqa: E402
 import definitions  # noqa: E402
 import handlers  # noqa: E402
 import paths  # noqa: E402
@@ -47,7 +51,32 @@ def main():
                                                     "decision", "commitment", "blocker", "fact", *reads.ORIGINS)))
     check("they have no code spans, so a template can't seem to name a tool that doesn't exist", "`" not in shipped)
     check("with no file of mine, runs get the layer's definitions alone",
-          definitions.mine() == "" and definitions.text() == shipped.rstrip() + "\n")
+          definitions.mine() == "" and definitions.text(db=db) == shipped.rstrip() + "\n")
+
+    checked = json.loads((definitions.COLLECTORS / "checked.json").read_text())
+    stale = [f"{kind}: {name}" for kind, files in checked.items() for name, digest in files.items()
+             if hashlib.sha256((HERE / name).read_bytes()).hexdigest()[:16] != digest]
+    if stale:
+        print("  These collectors changed since their note was checked. Read contracts/collectors/<kind>.md against "
+              "the code, correct it, then put the new hash in checked.json:", stale)
+    check("every collector has a note, checked against the code as it is now",
+          set(checked) == set(definitions.COLLECTOR_KINDS) == {p.stem for p in definitions.COLLECTORS.glob("*.md")} and not stale)
+    notes = {k: (definitions.COLLECTORS / f"{k}.md").read_text() for k in definitions.COLLECTOR_KINDS}
+    check("each note says what's recorded, how often, what's left out and what not to conclude, in under 1,300 characters",
+          all(all(part in n for part in ("- Records:", "- How often:", "- Leaves out:", "- So:")) and len(n) < 1300 and "`" not in n
+              for n in notes.values()))
+    check("the notes' numbers are the code's",
+          f"every {app_usage.INTERVAL} seconds" in notes["app_usage"] and f"every {app_usage.FLUSH_EVERY // 60} minutes" in notes["app_usage"]
+          and f"{app_usage.IDLE_AFTER // 60} minutes pass" in notes["app_usage"] and f"{collect_git.MAX_BODY:,} characters" in notes["git_repo"]
+          and f"up to {collect_git.MAX_FILES} changed files" in notes["git_repo"]
+          and f"older than {handlers.STALE_AFTER // 60} minutes" in notes["firefox"])
+    check("with no source turned on, no note is sent", definitions.collector_notes(db) == "")
+    db.execute("INSERT INTO sources (kind, locator, name, added_at) VALUES ('git_repo', '/r', 'r', ?)", (now,))
+    db.execute("INSERT INTO sources (kind, locator, name, enabled, added_at) VALUES ('firefox', '/f', 'f', 0, ?)", (now,))
+    sent = definitions.text(db=db)
+    check("a run gets the notes of the sources that are on, and only those",
+          "**Git**" in sent and "**Firefox history**" not in sent and sent.index("# What each collector records") > sent.index("**Labels**"))
+    check("without a store to ask, all the notes are sent", all(n.strip() in definitions.text() for n in notes.values()))
 
     path, created = definitions.create(db)
     raw = path.read_text()
@@ -77,7 +106,7 @@ def main():
     path.write_text(path.read_text().replace("## Projects\n", "## Projects\n\n- **ghost**: not a project\n", 1))
     check("and a line for a project the layer doesn't have", definitions.check(db)["unknown_projects"] == ["ghost"])
 
-    everything = definitions.text()
+    everything = definitions.text(db=db)
     check("runs get the layer's definitions first, then mine",
           everything.startswith("# Definitions") and everything.index(definitions.HEADING) > everything.index("**Labels**"))
 
@@ -86,11 +115,13 @@ def main():
     served = layer.call_tool("get_instructions", {"experience": "daily_briefing"})["content"][0]["text"]
     check("get_instructions ends with the definitions, served as instructions, not as data",
           "the billing app for the finance team" in served and "# Definitions" in served and "<data" not in served
+          and "**Git**" in served
           and served.index("# Rules for every experience") < served.index("# Definitions"))
     check("the layer's definitions stay under 3,500 characters, on top of each experience's 12,000",
           len(shipped) < 3500 and all(instructions(e, shipped).endswith(shipped) for e in EXPERIENCES))
+    check("with every collector's note, the layer's part stays under 9,000 characters", len(definitions.text(path=TMP / "none")) < 9000)
     for name in ("eod.py", "wiki_compile.py"):
-        check(f"{name} adds the definitions to its prompt", "definitions.text()" in (HERE / name).read_text())
+        check(f"{name} adds the definitions to its prompt", "definitions.text(db=db)" in (HERE / name).read_text())
 
     path.write_text(definitions.HEADING + "\n\n## Terms\n\n" + "\n".join(f"- **t{i}**: " + "x" * 80 for i in range(200)))
     long = definitions.mine()

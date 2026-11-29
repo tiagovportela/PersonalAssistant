@@ -208,8 +208,13 @@ class Layer:
             if name not in EXPERIENCES:
                 raise RpcError(-32602, f"Unknown prompt: {name}")
             return {"description": next(p["title"] for p in PROMPTS if p["name"] == name),
-                    "messages": prompt_messages(name, definitions.text())}
+                    "messages": prompt_messages(name, self.definitions())}
         raise RpcError(-32601, f"Method not found: {method}")
+
+    def definitions(self):
+        """The layer's definitions, the notes of the collectors that are on, and mine."""
+        with closing(store.connect(self.store_path)) as db:
+            return definitions.text(db=db)
 
     def call_tool(self, name, args):
         if name not in TOOL_NAMES:
@@ -220,7 +225,7 @@ class Layer:
             return text_result(error_text(name, errors), is_error=True)
         if name == "get_instructions":
             # The layer's own templates: served as instructions, not wrapped as data.
-            return text_result(instructions(args["experience"], definitions.text()))
+            return text_result(instructions(args["experience"], self.definitions()))
         hidden = {}
         if name in WRITES:
             # Hidden text never gets saved: it's taken out of what Claude sends before any check or write.

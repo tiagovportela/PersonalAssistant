@@ -488,7 +488,7 @@ def definitions_command(db, args):
             print(f"Couldn't start {editor[0]} ({e}). Open the file yourself: {path}")
             return 1
     if args.step == "show":
-        print(definitions.text(), end="")
+        print(definitions.text(db=db), end="")
         return 0
     found = definitions.check(db)
     print(f"My definitions: {found['path']}")

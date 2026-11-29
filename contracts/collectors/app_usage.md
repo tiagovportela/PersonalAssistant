@@ -1,0 +1,5 @@
+**App usage** (shown as computer time)
+- Records: which window has my focus, as stretches of time on one app and, when the mode allows, its window title (redacted); and idle stretches, which begin at my last input once 2 minutes pass without any. A stretch is linked to a project when the window title names the project's folder or name.
+- How often: sampled every 10 seconds and written every 5 minutes, so the last few minutes can be missing.
+- Leaves out: what I type, the clipboard and the screen. Window titles of private browsing windows and password managers. Everything while the laptop is suspended or off, or the service is stopped: those are gaps, not idle time. It works only on GNOME with its extension running; without it, or in the modes that record less, only active and idle time is kept, or app names without titles.
+- So: active means the keyboard or mouse was used, not that work was done; reading or a call with no input counts as idle. Time away from the laptop is invisible. Most stretches have no project, so a project's computer time is a lower bound.

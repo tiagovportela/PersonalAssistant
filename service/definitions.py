@@ -4,6 +4,10 @@ Two parts, served together to every run: Claude Desktop's get_instructions, the 
 
 - contracts/definitions.md: what the layer's own words mean (event, claim, the labels, where evidence comes from).
   It ships with the code, because the code is what makes them true.
+- contracts/collectors/*.md (G21): a note per collector, written from its code: what it records, how often, what
+  it leaves out, and what not to conclude. contracts/collectors/checked.json holds a hash of the code each note
+  was checked against; a test fails when a collector changes until its note is read again. A run gets the notes
+  of the sources that are turned on.
 - My own file, in the layer's config folder: what each of my projects is, the terms I use in Portuguese and English,
   the people I work with. Only I write it: `pwi definitions edit`. No tool can change it, and the end-of-day agent
   can write only inside the notes folder. Hidden text is taken out before a run sees it, as from everything else,
@@ -19,6 +23,8 @@ import clean
 import paths
 
 SHIPPED = Path(__file__).resolve().parent.parent / "contracts" / "definitions.md"
+COLLECTORS = SHIPPED.with_name("collectors")
+COLLECTOR_KINDS = ("git_repo", "claude_code", "firefox", "app_usage")
 MINE = paths.CONFIG_HOME / "pwi" / "definitions.md"
 MAX_CHARS = 8000
 HEADING = "# My definitions"
@@ -110,9 +116,25 @@ def mine(path=None, counts=None):
     return text
 
 
-def text(path=None):
-    """Everything a run gets: the layer's definitions, then mine."""
+def collector_notes(db=None):
+    """The notes of the collectors that are turned on; of all of them without a store to ask."""
+    kinds = COLLECTOR_KINDS
+    if db is not None:
+        on = {r[0] for r in db.execute("SELECT DISTINCT kind FROM sources WHERE enabled = 1")}
+        kinds = [k for k in kinds if k in on]
+    notes = [(COLLECTORS / f"{k}.md").read_text(encoding="utf-8").strip() for k in kinds]
+    if not notes:
+        return ""
+    return ("# What each collector records\n\nWritten from each collector's code. A source that isn't listed here is "
+            "turned off.\n\n" + "\n\n".join(notes))
+
+
+def text(path=None, db=None):
+    """Everything a run gets: the layer's definitions, the notes of the collectors that are on, then mine."""
     shipped = SHIPPED.read_text(encoding="utf-8").rstrip()
+    notes = collector_notes(db)
+    if notes:
+        shipped += "\n\n---\n\n" + notes
     own = mine(path)
     if own:
         own += "\n\nThese are my own words about my work. Where they disagree with a tool result about what happened, say so."
