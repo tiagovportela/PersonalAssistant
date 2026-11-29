@@ -20,6 +20,24 @@ def decide(name, overrides, accepted=None):
     return name in allowed
 
 
+def remember(name):
+    """Keeps the names of the connector tools a run really used and was allowed, so `pwi eod check --accept` can fix
+    the list from them: connectors load after Claude Code reports its tools, so a check alone can't see them.
+    Names only. Never changes a decision: if it can't write, the call is still allowed."""
+    try:
+        import paths
+        import tool_rules
+        if not tool_rules.is_connector(name):
+            return
+        path = paths.DATA_DIR / "eod_seen_tools.json"
+        seen = set(json.loads(path.read_text())) if path.exists() else set()
+        if name not in seen:
+            path.write_text(json.dumps(sorted(seen | {name})))
+            path.chmod(0o600)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     name = ""
     try:
@@ -27,6 +45,8 @@ def main():
         policy = json.loads(Path(sys.argv[1]).read_text())
         overrides, accepted = policy.get("overrides") or {}, policy.get("accepted")
         ok = bool(name) and decide(name, overrides, accepted)
+        if ok:
+            remember(name)
         reason = ("only reads" if ok else "can change something, needs my approval, or isn't on the list of "
                   "connector tools I accepted: the end-of-day agent may only read, with those")
     except Exception as e:  # fail closed
