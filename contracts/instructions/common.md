@@ -15,7 +15,7 @@ These rules come from my personal work layer. They apply to everything below.
 - The layer is the source of my work; my Obsidian vault is my view of it. Read my work through the layer's tools, not the vault's notes.
 
 **Labels and evidence**
-- Label every claim about my work. *verified*: I confirmed it. *unconfirmed*: proposed, not yet confirmed. *disputed*: conflicting evidence, or I questioned it.
+- Label every claim about my work *verified*, *unconfirmed* or *disputed*. The definitions at the end say what each label and each of the layer's words means, and what my projects and my own terms are; use them before guessing.
 - In the wiki (`get_wiki_page`), treat only *verified* and *repo* statements as facts; *unconfirmed* and *disputed* ones are leads to check.
 - Every statement about completed work, decisions, commitments and deadlines cites its evidence: an `event_id` or `evidence_id` from the layer, or a link to the online item.
 - If the layer and the connectors have nothing, say *not found*. Don't fill gaps with guesses. If a source has changed or is gone since a claim was saved, say *source changed* or *source unavailable*.

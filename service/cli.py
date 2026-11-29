@@ -77,6 +77,7 @@ import app_usage  # noqa: E402
 import chat_app  # noqa: E402
 import cloud_sessions  # noqa: E402
 import collect  # noqa: E402
+import definitions  # noqa: E402
 import eod  # noqa: E402
 import notes_check  # noqa: E402
 import search_log  # noqa: E402
@@ -475,6 +476,37 @@ def run_cost(record):
     return f"  [{', '.join(parts)}]" if parts else ""
 
 
+def definitions_command(db, args):
+    path, created = definitions.create(db)
+    if created:
+        print(f"Created {path}, with one empty line per project. Nothing is sent until you fill some in.")
+    if args.step == "edit":
+        editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano")
+        try:
+            subprocess.run([*editor, str(path)], check=False)
+        except OSError as e:
+            print(f"Couldn't start {editor[0]} ({e}). Open the file yourself: {path}")
+            return 1
+    if args.step == "show":
+        print(definitions.text(), end="")
+        return 0
+    found = definitions.check(db)
+    print(f"My definitions: {found['path']}")
+    print(f"  {found['sent_chars']:,} characters are sent to every run"
+          + (" (nothing yet: every entry is empty)" if not found["sent_chars"] else f", of {definitions.MAX_CHARS:,} allowed"))
+    if found["over_limit"]:
+        print(f"  TOO LONG: the file is cut at {definitions.MAX_CHARS:,} characters, so its end isn't sent. Shorten it.")
+    if found["hidden_text"]:
+        print(f"  Hidden text was taken out before sending: {found['hidden_text']}. Look at the file; you didn't type that.")
+    if found["missing_projects"]:
+        print(f"  Projects with no line yet: {', '.join(found['missing_projects'])}")
+    if found["unknown_projects"]:
+        print(f"  Lines for projects the layer doesn't have: {', '.join(found['unknown_projects'])}")
+    if args.step != "edit":
+        print("Edit it: pwi definitions edit. See what runs get: pwi definitions show.")
+    return 0
+
+
 def searches_command(db, args):
     if args.step == "clear":
         print(f"{search_log.clear(db)} logged searches removed.")
@@ -760,6 +792,9 @@ def main():
     check_run.add_argument("--again", action="store_true", help="check them again, even those with a verdict")
     check_steps.add_parser("report", help="the checker against my blind labels").add_argument(
         "--show", action="store_true", help="list each disagreement: the claim, its evidence, the checker's quote and reason")
+    defining = commands.add_parser("definitions", help="what my projects and my own terms mean, read by every run")
+    defining.add_argument("step", nargs="?", default="check", choices=("check", "edit", "show"),
+                          help="check (default): what's missing or too long; edit: open my file; show: what runs get")
     pages = commands.add_parser("wiki", help="the knowledge wiki").add_subparsers(dest="step", required=True)
     compiling = pages.add_parser("compile", help="update the wiki pages that need it")
     compiling.add_argument("--page", action="append", metavar="ID", help="this page (repeat for more)")
@@ -803,6 +838,8 @@ def main():
                 return eod_command(db, args)
             elif args.command == "check":
                 return check_command(db, args)
+            elif args.command == "definitions":
+                return definitions_command(db, args)
             elif args.command == "searches":
                 return searches_command(db, args)
             elif args.command == "wiki":

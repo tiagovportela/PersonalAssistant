@@ -12,13 +12,14 @@ from tools import EXPERIENCES
 FOLDER = Path(__file__).resolve().with_name("instructions")
 
 
-def instructions(experience):
-    """The shared rules followed by one experience's template."""
+def instructions(experience, definitions=""):
+    """One experience's template, the shared rules, then the definitions (the layer's and mine, from the service)."""
     if experience not in EXPERIENCES:
         raise ValueError(f"unknown experience: {experience}")
     common = (FOLDER / "common.md").read_text(encoding="utf-8")
     template = (FOLDER / f"{experience}.md").read_text(encoding="utf-8")
-    return f"{template.rstrip()}\n\n---\n\n{common.rstrip()}\n"
+    text = f"{template.rstrip()}\n\n---\n\n{common.rstrip()}\n"
+    return text + (f"\n---\n\n{definitions.rstrip()}\n" if definitions else "")
 
 
 def title(experience):
@@ -29,5 +30,5 @@ PROMPTS = [{"name": e, "title": title(e), "description": f"{title(e)} from my wo
            for e in EXPERIENCES]
 
 
-def prompt_messages(experience):
-    return [{"role": "user", "content": {"type": "text", "text": instructions(experience)}}]
+def prompt_messages(experience, definitions=""):
+    return [{"role": "user", "content": {"type": "text", "text": instructions(experience, definitions)}}]
