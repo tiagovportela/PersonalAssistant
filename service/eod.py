@@ -40,6 +40,7 @@ import definitions
 import notes_check
 import paths
 import review
+import run_contract
 import store
 from tool_rules import FILE_EDITS, classify, is_connector, reads_only, words  # noqa: F401  (used by tests and check)
 
@@ -73,7 +74,8 @@ def settings(db):
             "claude": store.setting(db, "eod.claude"), "model": store.setting(db, "eod.model"),
             "overrides": json.loads(store.setting(db, "eod.overrides", '{"allow": [], "block": []}')),
             # The connector tools I accepted; None until I fix the list with pwi eod check --accept.
-            "accepted": json.loads(store.setting(db, "eod.accepted", "null"))}
+            "accepted": json.loads(store.setting(db, "eod.accepted", "null")),
+            "budgets": run_contract.budgets(db)}
 
 
 def settings_or_none():
@@ -351,9 +353,14 @@ def hook_settings(overrides, accepted=None):
     return path
 
 
-def claude_argv(s, allowed, blocked, edits_in, hook=False):
+def budget_of(s, kind):
+    return (s.get("budgets") or run_contract.DEFAULTS)[kind]
+
+
+def claude_argv(s, allowed, blocked, edits_in, hook=False, kind="eod"):
     """With edits_in None, Claude may edit nothing."""
     return [s["claude"], "-p", "--output-format", "json", "--permission-mode", "dontAsk",
+            *run_contract.limits(s["claude"], budget_of(s, kind)),
             *(["--model", s["model"]] if s.get("model") else []),
             "--mcp-config", str(bridge_config()),
             *(["--settings", str(hook_settings(s["overrides"], s.get("accepted")))] if hook else []),
@@ -361,11 +368,11 @@ def claude_argv(s, allowed, blocked, edits_in, hook=False):
             "--disallowedTools", *sorted(set(blocked) | {"Bash", "WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"})]
 
 
-def ask_claude(s, prompt, allowed, blocked, cwd, edits_in, timeout, hook=False):
-    """Runs Claude once, headless. Returns Claude Code's result: is_error, num_turns, duration_ms, result,
-    permission_denials."""
+def ask_claude(s, prompt, allowed, blocked, cwd, edits_in, timeout, hook=False, kind="eod"):
+    """Runs Claude once, headless, under the caps for this kind of run. Returns Claude Code's result: is_error,
+    num_turns, duration_ms, result, permission_denials."""
     try:
-        done = subprocess.run(claude_argv(s, allowed, blocked, edits_in, hook), input=prompt, capture_output=True, text=True,
+        done = subprocess.run(claude_argv(s, allowed, blocked, edits_in, hook, kind), input=prompt, capture_output=True, text=True,
                               cwd=cwd, env=child_env(s["claude"]), timeout=timeout)
     except subprocess.TimeoutExpired:
         raise failed(f"Claude didn't finish within {timeout // 60} minutes and was stopped.", "timeout") from None
@@ -376,6 +383,9 @@ def ask_claude(s, prompt, allowed, blocked, cwd, edits_in, timeout, hook=False):
     except (ValueError, IndexError):
         raise failed(f"Claude Code failed (exit {done.returncode}): {(done.stderr or done.stdout).strip()[-400:]}",
                      "no result") from None
+    stopped = run_contract.capped(result, budget_of(s, kind))
+    if stopped:
+        raise failed(stopped, str(result.get("subtype")), result)
     if result.get("is_error"):
         raise failed(f"Claude stopped with an error: {str(result.get('result') or result.get('subtype'))[:400]}",
                      str(result.get("subtype") or "error"), result)
@@ -492,11 +502,15 @@ def run(db, day=None, force=False, post=True):
         return {"day": day, "status": "skipped", "detail": f"{day} already ran. Use --force to run it again."}
     folder.mkdir(parents=True, exist_ok=True)
     run_id = begin(db, day, "run")
-    detail, status, posted = "", "ok", None
+    detail, status, posted, result = "", "ok", None, None
     started, prompt = time.time(), ""
     try:
         collect.run(paths.STORE_PATH, "schedule")
         tools = check(db)
+        if not tools["pwi_connected"]:  # without the layer's tools the run can only spend turns
+            states = ", ".join(f"{m['name']} {m['status']}" for m in tools["servers"]) or "no MCP server at all"
+            raise failed(f"The layer's tools didn't load in Claude Code ({states}), so the run was stopped before it "
+                         "spent anything. Check the service is running (pwi sources), then: pwi eod check", "no layer tools")
         connected = chat_app.connected()
         prompt = render("end_of_day", day=day, weekday=date.fromisoformat(day).strftime("%A"), folder=s["folder"],
                         review="the Chat app is connected" if connected and review.review_space(db) else
@@ -510,12 +524,21 @@ def run(db, day=None, force=False, post=True):
                        f"({', '.join(tools['new'][:3])}{'…' if len(tools['new']) > 3 else ''}): pwi eod check --accept")
         record_run(db, "eod", run_id, s, prompt, result)
     except EodError as e:
-        status, detail = "failed", str(e)
+        status, detail, result = "failed", str(e), None
         record_run(db, "eod", run_id, s, prompt, e.result, e.ended or "did not start")
+        kept = run_contract.keep_transcript("eod", run_id, folder, started, e.result) if prompt else None
+        if kept:
+            run_contract.save(db, "eod", run_id, transcript=kept)
+            detail += f"; transcript kept: {kept}"
     # Whatever Claude wrote, code checks it before I open it: a note that fails is held out of Obsidian's sight.
     held = notes_check.check_and_hold(db, folder, day, since=started)
     if held:
         detail += f"; {held}"
+    if result is not None:  # the run's own report against what code counts in the store and the vault
+        contract = run_contract.check_eod(db, folder, day, started, result, held)
+        run_contract.save(db, "eod", run_id, contract=contract)
+        if not contract["ok"]:
+            detail += "; " + run_contract.line(contract)
     # The run's new claims, checked by another model in shadow mode: stored, never shown on the cards yet.
     import checker
     checked = checker.after_run(paths.STORE_PATH, store.utc(started))
@@ -622,7 +645,7 @@ def finish(db, day=None):
             prompt = render("end_of_day_finish", day=d, weekday=date.fromisoformat(d).strftime("%A"),
                             folder=s["folder"], answers=lines or "(no answers recorded)")
             started = time.time()
-            result = ask_claude(s, prompt, ["mcp__pwi__get_day"], [], folder, daily, FINISH_TIMEOUT)
+            result = ask_claude(s, prompt, ["mcp__pwi__get_day"], [], folder, daily, FINISH_TIMEOUT, kind="eod_finish")
             record_run(db, "eod_finish", run_id, s, prompt, result)
             db.executemany("UPDATE review_items SET noted = 1 WHERE id = ?", [(i,) for i in seen])
             db.execute("UPDATE review_batches SET notes_updated_at = ? WHERE day = ?", (store.now(), d))
@@ -631,6 +654,9 @@ def finish(db, day=None):
             results.append({"day": d, "status": "ok", **({"detail": held} if held else {})})
         except EodError as e:
             record_run(db, "eod_finish", run_id, s, prompt, e.result, e.ended or "did not start")
+            kept = run_contract.keep_transcript("eod_finish", run_id, folder, started, e.result)
+            if kept:
+                run_contract.save(db, "eod_finish", run_id, transcript=kept)
             held = notes_check.check_and_hold(db, folder, d, since=started, only=daily)
             end(db, run_id, "failed", str(e) + (f"; {held}" if held else ""))
             results.append({"day": d, "status": "failed", "detail": str(e)})

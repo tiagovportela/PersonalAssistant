@@ -12,7 +12,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE schema_version (version INTEGER NOT NULL) STRICT;
-INSERT INTO schema_version VALUES (15);
+INSERT INTO schema_version VALUES (16);
 
 -- Sources: each allowlisted repository, folder or profile ------------------
 
@@ -588,7 +588,9 @@ CREATE TABLE run_records (
     cache_read_tokens  INTEGER,
     cache_write_tokens INTEGER,
     cost_usd           REAL,
-    denied             TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(denied))
+    denied             TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(denied)),
+    contract           TEXT,                        -- what code found against the run's own report: {ok, problems, found, reported} (schema 16)
+    transcript         TEXT                         -- a failed run's kept transcript, by file name (schema 16)
 ) STRICT;
 CREATE INDEX run_records_by_run ON run_records (kind, run_id);
 

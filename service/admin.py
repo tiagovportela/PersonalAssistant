@@ -512,7 +512,9 @@ def delete(db, items, decisions):
         # Copies would keep what I just deleted: the evaluation's frozen copies and the pre-upgrade backups go too.
         import eval_numbers
         import paths
-        snapshots = eval_numbers.expire_snapshots(all_of_them=True) + store.expire_backups(paths.STORE_PATH, all_of_them=True)
+        import run_contract
+        snapshots = (eval_numbers.expire_snapshots(all_of_them=True) + store.expire_backups(paths.STORE_PATH, all_of_them=True)
+                     + run_contract.expire_transcripts(all_of_them=True))  # a failed run's transcript may hold it too
         for kind, count in counts.items():
             if count and kind != "retracted":
                 audit(db, "delete", kind.rstrip("s"), count=count)

@@ -214,6 +214,8 @@ DROP VIEW claims_shareable;
 DROP VIEW current_claims;
 ALTER TABLE claim_versions DROP COLUMN type;
 ALTER TABLE claim_versions DROP COLUMN counterparty;
+ALTER TABLE run_records DROP COLUMN transcript;
+ALTER TABLE run_records DROP COLUMN contract;
 ALTER TABLE evidence DROP COLUMN said_by;
 ALTER TABLE evidence DROP COLUMN quote;
 ALTER TABLE review_items DROP COLUMN rule_offer;

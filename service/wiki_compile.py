@@ -15,6 +15,7 @@ Each run is recorded in wiki_runs: the page, why, the versions before and after,
 import os
 import shutil
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import definitions
 import eod
 import paths
 import reads
+import run_contract
 import store
 import wiki
 
@@ -126,17 +128,26 @@ def compile_pages(db, pages=None, everything=False, limit=MAX_PAGES, each=None):
                             kind=page["kind"], title=page["title"], version=before, reason=why)
         prompt += "\n\n---\n\n" + instructions + "\n---\n\n" + definitions.text(db=db)
         reply = None
+        started = time.time()
         try:
             result = eod.ask_claude(settings, prompt, [f"mcp__pwi__{t}" for t in TOOLS], DENIED, folder, None,
-                                    PAGE_TIMEOUT)
+                                    PAGE_TIMEOUT, kind="wiki")
             after = version(db, page["id"])
             status = "ok"
             detail = eod.run_detail(result) + (f"; version {before} to {after}" if after != before else "; left as it was")
             reply = str(result.get("result") or "")[:REPLY_CHARS]
             eod.record_run(db, "wiki", run_id, settings, prompt, result)
+            contract = run_contract.check_wiki(before, after, result)
+            run_contract.save(db, "wiki", run_id, contract=contract)
+            if not contract["ok"]:
+                detail += "; " + run_contract.line(contract)
         except eod.EodError as e:
             after, status, detail = version(db, page["id"]), "failed", str(e)
             eod.record_run(db, "wiki", run_id, settings, prompt, e.result, e.ended or "did not start")
+            kept = run_contract.keep_transcript("wiki", run_id, folder, started, e.result)
+            if kept:
+                run_contract.save(db, "wiki", run_id, transcript=kept)
+                detail += f"; transcript kept: {kept}"
         db.execute("UPDATE wiki_runs SET finished_at = ?, status = ?, version_after = ?, detail = ? WHERE id = ?",
                    (store.now(), status, after, detail[:1000], run_id))
         done = {"page": page["id"], "why": why, "status": status, "version_before": before, "version_after": after,

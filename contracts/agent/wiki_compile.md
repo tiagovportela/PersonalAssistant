@@ -19,3 +19,5 @@ You run by yourself on {{weekday}} {{day}}, after the end-of-day agent. I'm not 
 Follow the wiki instructions below for `{{page}}`. If nothing changed that the page should say, leave it as it is: a version with no new facts is noise.
 
 When you're done, reply in a few lines: the page's new version, or why you left it; what you left out; and what needs my attention.
+
+End the reply with one line in exactly this form, which the layer's code compares with the store: `RUN REPORT: {"changed": true, "version": 0}`, with `changed` false and the current version when you left the page as it was.
