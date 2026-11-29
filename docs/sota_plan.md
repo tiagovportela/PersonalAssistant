@@ -1,6 +1,6 @@
 # Improvement plan: the layer at the 2026 state of the art (proposal for brief v0.9)
 
-**Status, 28 November 2026.** Built: what each unattended run used, with the model pinned (step 1.1); the log of every search (step 1.2); frozen copies of the store (step 1.3); the Numbers set, at the tools level and the Claude level, run every night as a canary (steps 1.4, 1.5 and 1.8); blind claim labels (step 1.7); tests on every push (step 1.9); hidden text taken out of what Claude reads and writes (step 3.1); the check on the vault's notes (step 3.2); and search ranked per index (step 4.1). Next: the search set, once the log holds enough real queries, and the wiki, claims and attack sets. The rest is a proposal.
+**Status, 28 November 2026.** Built: what each unattended run used, with the model pinned (step 1.1); the log of every search (step 1.2); frozen copies of the store (step 1.3); the Numbers set, at the tools level and the Claude level, run every night as a canary (steps 1.4, 1.5 and 1.8); blind claim labels (step 1.7); tests on every push (step 1.9); hidden text taken out of what Claude reads and writes (step 3.1); the check on the vault's notes (step 3.2); and search ranked per index (step 4.1). Also built: the checker, in shadow mode, with its comparison against my blind labels (step 2.1). Next: the search set, once the log holds enough real queries, and the wiki, claims and attack sets. The rest is a proposal.
 
 A plan to bring the whole layer (collection, claims, search, the knowledge wiki, the end-of-day agent, the evaluation and the planned meeting pipeline) to the level of what was published between 1 February and 27 November 2026, and to work the way Anthropic, OpenAI and Google DeepMind say they work. Each step that changes a rule of the brief says so, and waits for my decision.
 
@@ -227,5 +227,5 @@ Three parts need nothing from step 1 and could go first: cleaning text (step 3.1
 - **Checker model.** Decided for now: another Claude model than the writer's. Open: may claims and their evidence go to Google and OpenAI models through GitHub Copilot CLI, and does Copilot CLI run unattended with every tool off and a chosen model?
 - **The search log.** It's built and on. Is keeping every query acceptable under my company's policy, as the audit trail is? If not, `pwi searches clear` removes it, and the logging comes out.
 - **Rules from corrections.** May the end-of-day agent propose a rule, or only I?
-- **Planted wrong cards.** Do I want them?
+- **Planted wrong cards.** Decided 29 November: no.
 - **The MCP revision of 28 July 2026** removes the handshake and sessions. The service already works without a handshake per connection; when Claude Desktop for Linux moves to it, the bridge and `handlers.py` need checking.

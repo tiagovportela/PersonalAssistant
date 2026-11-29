@@ -19,6 +19,9 @@ frontend exists. install.py puts a `pwi` launcher in ~/.local/bin.
     pwi eval report        compare your labelled days with what the layer found
     pwi eval snapshot      make a frozen copy of the store for tests (kept 14 days; a delete removes them all)
     pwi eval numbers       check the tools' numbers against SQL; --claude N asks Claude N of the questions too
+    pwi check model [ID]   show or set the checker's model, another Claude model than the writer's
+    pwi check run          check claims against their evidence, in shadow mode (--labelled: my blind-labelled ones)
+    pwi check report       the checker against my blind labels: agreement, bad claims caught, false alarms
     pwi eval claims        label claims blind: does the evidence support each one? (--count N, default 20)
     pwi app-usage on       record which apps and windows I use, and active vs idle time
                            (--mode titles, apps or time); installs the reviewed GNOME extension
@@ -77,6 +80,7 @@ import search_log  # noqa: E402
 import wiki_compile  # noqa: E402
 import wiki_site  # noqa: E402
 import evaluation  # noqa: E402
+import checker  # noqa: E402
 import eval_claims  # noqa: E402
 import eval_numbers  # noqa: E402
 import gnome_extension  # noqa: E402
@@ -177,6 +181,68 @@ def numbers_command(args):
               + (f", ${cost:.2f}" if cost else "") + ".")
     print(f"Saved: {path.parent}")
     return 0 if summary["right"] == summary["questions"] else 1
+
+
+def interval(pair):
+    return f" (95% range {round(pair[0] * 100)}–{round(pair[1] * 100)}%)" if pair else ""
+
+
+def check_command(db, args):
+    try:
+        if args.step == "model":
+            if args.id is None:
+                s = checker.settings(db)
+                print(f"The checker uses {s['model']}." if s["model"] else
+                      "No checker model yet. Set one with: pwi check model ID (another model than the writer's).")
+                print(f"The writer uses {s['writer'] or 'Claude Code’s default'}.")
+            else:
+                model = checker.set_model(db, "" if args.id == "none" else args.id)
+                print(f"The checker now uses {model}. It runs after each end-of-day run, in shadow mode." if model
+                      else "The checker is off.")
+        elif args.step == "run":
+            def show(stored, cost, ended):
+                counts = {}
+                for v in stored:
+                    counts[v["verdict"]] = counts.get(v["verdict"], 0) + 1
+                print(f"  {len(stored)} claims: " + ", ".join(f"{n} {v.replace('_', ' ')}" for v, n in sorted(counts.items()))
+                      + (f", ${cost:.2f}" if cost else "") + (f" [run ended: {ended}]" if ended else ""), flush=True)
+            done = checker.run(db, labelled=args.labelled, limit=args.limit, each=show)
+            if not done["claims"]:
+                print("Nothing to check: every claim" + (" you labelled" if args.labelled else "")
+                      + " has a verdict from this model at its current version.")
+                return 0
+            print(f"Checked {done['claims']} claims in {done['runs']} runs" + (f", ${done['cost_usd']:.2f}" if done["cost_usd"] else "")
+                  + (f". {done['online_only']} rest only on online items and weren't asked about" if done["online_only"] else "")
+                  + ". Shadow mode: nothing you see changes. Compare with your labels: pwi check report")
+            return 1 if done["failed_runs"] else 0
+        else:
+            r = checker.report(db)
+            if not r["model"]:
+                print("No checker model yet: pwi check model ID")
+                return 1
+            if not r["compared"]:
+                print(f"No claim has both your blind label and a verdict from {r['model']} yet. "
+                      "Run: pwi check run --labelled")
+                return 0
+            print(f"{r['model']} against your blind labels, on {r['compared']} claims both judged:")
+            print(f"  Same verdict as you: {round(r['exact_agreement'] * 100)}%{interval(r['exact_interval'])}")
+            if r["of_bad"]:
+                print(f"  Bad claims caught: {r['caught']} of the {r['of_bad']} you marked not supported{interval(r['catch_interval'])}")
+            if r["of_good"]:
+                print(f"  False alarms: {r['false_alarms']} of the {r['of_good']} you marked supported{interval(r['false_alarm_interval'])}")
+            if r["kappa"] is not None:
+                print(f"  Agreement beyond chance (kappa): {r['kappa']}")
+            print("  Your verdict → the checker's:")
+            for mine, theirs in sorted(r["table"].items()):
+                print(f"    {mine.replace('_', ' '):<14} " + ", ".join(f"{n} {t.replace('_', ' ')}" for t, n in sorted(theirs.items())))
+            if r["online_only"] or r["i_couldnt_tell"]:
+                print(f"  Not compared: {r['online_only']} resting only on online items (the layer keeps no content), "
+                      f"{r['i_couldnt_tell']} where you couldn't tell.")
+            print("Shadow mode: these verdicts change nothing you see until you decide they're good enough.")
+    except eod.EodError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def claims_command(db, args):
@@ -574,6 +640,14 @@ def main():
     logged = commands.add_parser("searches", help="the log of Claude's searches, kept for the evaluation")
     logged.add_argument("step", nargs="?", choices=["list", "clear"], default="list")
     logged.add_argument("--last", type=int, default=30, help="how many to show (default 30)")
+    checking_claims = commands.add_parser("check", help="the checker: another model checks claims against their evidence")
+    check_steps = checking_claims.add_subparsers(dest="step", required=True)
+    check_steps.add_parser("model", help="show or set the checker's model").add_argument(
+        "id", nargs="?", help="a model id, not the writer's; 'none' turns the checker off")
+    check_run = check_steps.add_parser("run", help="check claims that have no verdict yet, in shadow mode")
+    check_run.add_argument("--labelled", action="store_true", help="only claims I labelled blind")
+    check_run.add_argument("--limit", type=int, help="at most this many claims")
+    check_steps.add_parser("report", help="the checker against my blind labels")
     pages = commands.add_parser("wiki", help="the knowledge wiki").add_subparsers(dest="step", required=True)
     compiling = pages.add_parser("compile", help="update the wiki pages that need it")
     compiling.add_argument("--page", action="append", metavar="ID", help="this page (repeat for more)")
@@ -615,6 +689,8 @@ def main():
                 return app_usage_command(db, args)
             elif args.command == "eod":
                 return eod_command(db, args)
+            elif args.command == "check":
+                return check_command(db, args)
             elif args.command == "searches":
                 return searches_command(db, args)
             elif args.command == "wiki":
