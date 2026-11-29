@@ -119,6 +119,12 @@ def check_evidence(item, path, errors):
     quote = item.get("quote")
     if quote is not None and (not isinstance(quote, str) or not quote.strip() or len(quote) > 300):
         errors.append(f"{path}.quote must be the passage itself, word for word, at most 300 characters.")
+    said_by = item.get("said_by")
+    if said_by is not None:
+        if "event_id" in item:
+            errors.append(f"{path}.said_by is for online evidence only: the layer knows who made a local event.")
+        elif not isinstance(said_by, str) or not (said_by.strip().lower() == "me" or re.fullmatch(r"[^@\s]+@[^@\s]+", said_by.strip())):
+            errors.append(f"{path}.said_by must be me, or the sender's email address as the message shows it.")
 
 
 def check_get_wiki_page(args, errors):

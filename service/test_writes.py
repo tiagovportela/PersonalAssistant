@@ -164,14 +164,59 @@ def main():
             ({"evidence": [{"event_id": cache_commit}], "project": "nope"}, "no project 'nope'"),
             ({"evidence": [{"event_id": cache_commit}], "due_at": "next friday"}, "due_at must be"),
             ({}, "evidence is required")):
-        refused = call("propose_claim", {"type": "commitment", "text": "Ship it", **args})
+        refused = call("propose_claim", {"type": "fact", "text": "Ship it", **args})
         check(f"propose_claim is refused when {reason}, saying what to fix", reason in refused.get("error", ""))
     check("refused claims save nothing", claims_count() == before)
     online = call("propose_claim", {"type": "commitment", "text": "Send the cache design to Ana by Friday",
                                     "project": "alpha", "due_at": "2026-11-06", "owner": "me",
                                     "evidence": [{"artifact_id": "notion:task-42", "artifact_kind": "work_item",
                                                   "title": "Cache design", "url": "https://notion.so/task-42",
-                                                  "read_at": READ_AT, "source_version": "rev3"}]})
+                                                  "read_at": READ_AT, "source_version": "rev3",
+                                                  "quote": "Tiago: I'll send the cache design to Ana by Friday."}]})
+
+    # The lookups code makes before a commitment is saved: a promise, in its owner's words.
+    def promise(evidence, **extra):
+        return call("propose_claim", {"type": "commitment", "text": "Review Rui's pull request", "project": "alpha",
+                                      "evidence": [evidence], **extra})
+
+    mail = {"artifact_id": "gmail:m1", "artifact_kind": "message", "title": "Re: review", "read_at": READ_AT}
+    before = claims_count()
+    check("a commitment with no quote is refused: there must be words that make the promise",
+          "needs the words that make the promise" in promise({"event_id": cache_commit}).get("error", "")
+          and "needs the words" in promise(mail).get("error", ""))
+    check("a quoted message must say who wrote it",
+          "without said_by" in promise({**mail, "quote": "Can you review my PR?"}).get("error", ""))
+    asked = promise({**mail, "quote": "Can you review my PR?", "said_by": "rui@acme.com"}, owner="me")
+    check("a request someone made to me isn't my commitment",
+          "the quoted words are rui@acme.com's" in asked.get("error", "") and "until they accept it" in asked["error"])
+    check("nor is what my own commit says a colleague's promise",
+          "the quoted words are me's" in promise({"event_id": cache_commit, "quote": "Cache"}, owner="rui@acme.com").get("error", ""))
+    check("said_by is me or an email, and only for online evidence",
+          "said_by must be me" in promise({**mail, "quote": "ok", "said_by": "Rui"}).get("error", "")
+          and "online evidence only" in promise({"event_id": cache_commit, "quote": "Cache", "said_by": "me"}).get("error", ""))
+    check("refused commitments save nothing", claims_count() == before)
+    mine_ = promise({**mail, "quote": "Sure, I'll review it tomorrow.", "said_by": "Me"}, owner="me")
+    theirs = call("propose_claim", {"type": "commitment", "text": "Rui sends the benchmark numbers", "project": "alpha",
+                                    "owner": "Rui@acme.com", "counterparty": "me",
+                                    "evidence": [{**mail, "artifact_id": "gmail:m2", "quote": "I'll send the numbers.",
+                                                  "said_by": "rui@ACME.com"}]})
+    no_owner = call("propose_claim", {"type": "commitment", "text": "Someone follows up on the cache benchmark", "project": "alpha",
+                                      "evidence": [{"artifact_id": "drive:d1", "artifact_kind": "document", "title": "Notes by Gemini",
+                                                    "read_at": READ_AT, "quote": "Next steps: follow up on the benchmark."}]})
+    check("a promise in its owner's words is saved: mine, someone's to me, and one whose owner the source doesn't state",
+          mine_.get("created") and theirs.get("created") and no_owner.get("created"))
+    shown = [e for c in call("list_unconfirmed")["claims"] if c["claim_id"] == theirs["claim_id"] for e in c["evidence"]]
+    check("who said the quoted words is kept beside the quote, and it never makes online evidence mine",
+          shown[0]["said_by"] == "rui@acme.com" and shown[0]["origin"] == "online"
+          and db.execute("SELECT said_by FROM evidence WHERE artifact_id = 'gmail:m1' AND quote LIKE 'Sure%'").fetchone()[0] == "me")
+    check("other claim types need none of this",
+          call("propose_claim", {"type": "blocker", "text": "Waiting for the staging database", "project": "alpha",
+                                 "evidence": [mail]}).get("created"))
+    for made in (mine_, theirs, no_owner):
+        db.execute("DELETE FROM claims WHERE id = ?", (made["claim_id"],))
+    db.execute("DELETE FROM claims WHERE id IN (SELECT claim_id FROM claim_versions WHERE text = 'Waiting for the staging database')")
+    db.execute("DELETE FROM evidence WHERE artifact_id IN ('gmail:m1', 'gmail:m2', 'drive:d1')")
+    db.execute("DELETE FROM artifacts WHERE id IN ('gmail:m1', 'gmail:m2', 'drive:d1')")
     evidence_id = call("list_unconfirmed")["claims"][-1]["evidence"][0]["evidence_id"]
     check("online evidence is saved as a reference only: id, kind, title, link and when it was read",
           online["created"] is True and call("get_evidence", {"evidence_id": evidence_id})["artifact"]["title"] == "Cache design"

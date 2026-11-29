@@ -74,6 +74,63 @@ def quote_of(item):
     return redact(" ".join(quote.split()))[:300] or None
 
 
+def speaker(value, mine=()):
+    """'me' or a lowercase email, or None. My own addresses count as me."""
+    value = (value or "").strip().lower()
+    return "me" if value and (value == "me" or value in mine) else value or None
+
+
+def my_emails(db):
+    """The addresses that are me: the Google account the layer is signed in as, if any."""
+    try:
+        import google_signin
+        email = ((google_signin.load_token() or {}).get("email") or "").lower()
+        return {email} - {""}
+    except Exception:  # noqa: BLE001 (no sign-in is the same as none)
+        return set()
+
+
+def check_commitment(db, args):
+    """The lookups code can make before a commitment is saved (docs/sota_plan.md, step 2.5). In the one study that
+    counted false commitments, 28% were someone else's and 13% had no request behind them at all; the rest had
+    been answered already, which only reading the thread shows, so the instructions ask for that.
+
+    - There must be words that make the promise: at least one piece of evidence with a quote.
+    - A quoted message must say who wrote it, read from the message, not worked out from its text.
+    - With an owner, the quoted words must be the owner's: a request someone made to me isn't my commitment until I
+      accept it, and what a colleague's commit says isn't my promise.
+    `owner` and `due_at` stay optional: a required field invites an invented value."""
+    if args.get("type") != "commitment":
+        return
+    mine = my_emails(db)
+    speakers, quoted = set(), 0
+    for i, item in enumerate(args["evidence"]):
+        if not (item.get("quote") or "").strip():
+            continue
+        quoted += 1
+        if "event_id" in item:
+            event = db.execute("SELECT actor FROM events_for_claude WHERE id = ?", (item["event_id"],)).fetchone()
+            who = speaker(event["actor"], mine) if event else None
+        else:
+            who = speaker(item.get("said_by"), mine)
+            if who is None and item.get("artifact_kind") == "message":
+                raise Refused(f"evidence[{i}] quotes a message without said_by. Say who wrote the quoted words, as the "
+                              "message shows its sender: me, or their email address. Don't work it out from the text.")
+        if who:
+            speakers.add(who)
+    if not quoted:
+        raise Refused("A commitment needs the words that make the promise: add a quote to the evidence that says it, "
+                      "word for word. If nobody promised anything, it isn't a commitment: tell me about it under what "
+                      "needs attention instead.")
+    owner = speaker(args.get("owner"), mine)
+    if owner and speakers and owner not in speakers:
+        said = " and ".join(sorted(speakers))
+        raise Refused(f"The owner is {owner}, but the quoted words are {said}'s. A commitment belongs to the person who "
+                      "made the promise: a request to someone isn't their commitment until they accept it. Quote the "
+                      "owner's own words, or set the owner to who said it, or tell me about the request under what "
+                      "needs attention instead.")
+
+
 def save_evidence(db, items):
     """Evidence rows for a new claim version. Local evidence must be an event Claude was shown;
     online evidence stores the reference (id, kind, title, link, when read) and the quote Claude gave, at most 300
@@ -93,9 +150,10 @@ def save_evidence(db, items):
                        " ON CONFLICT (id) DO UPDATE SET title = COALESCE(excluded.title, title),"
                        " url = COALESCE(excluded.url, url)",
                        (item["artifact_id"], item["artifact_kind"], item.get("title"), item.get("url"), now))
-            ids.append(db.execute("INSERT INTO evidence (artifact_id, locator, read_at, source_version, created_at, quote)"
-                                  " VALUES (?, ?, ?, ?, ?, ?)", (item["artifact_id"], item.get("locator"), item["read_at"],
-                                                                 item.get("source_version"), now, quote_of(item))).lastrowid)
+            ids.append(db.execute("INSERT INTO evidence (artifact_id, locator, read_at, source_version, created_at, quote, said_by)"
+                                  " VALUES (?, ?, ?, ?, ?, ?, ?)", (item["artifact_id"], item.get("locator"), item["read_at"],
+                                                                    item.get("source_version"), now, quote_of(item),
+                                                                    speaker(item.get("said_by")))).lastrowid)
     return ids, projects - {None}
 
 
@@ -149,6 +207,7 @@ def result_for(db, claim_id, **extra):
 
 def propose_claim(db, args):
     check_fields(db, args)
+    check_commitment(db, args)
     text = args["text"].strip()
 
     def work():

@@ -21,4 +21,8 @@ CREATE INDEX rules_by_claim ON rules (claim_id, version);
 -- The offer's state, on the review item: open after a correction or a retraction, until I keep a rule or say no.
 ALTER TABLE review_items ADD COLUMN rule_offer TEXT CHECK (rule_offer IN ('open', 'kept', 'declined'));
 
+-- Who wrote the words an online item is quoted for, as Claude read it from the message: 'me' or the sender's email.
+-- A commitment's owner must be the one who said it (step 2.5). Code works it out itself for local events.
+ALTER TABLE evidence ADD COLUMN said_by TEXT;
+
 UPDATE schema_version SET version = 15;

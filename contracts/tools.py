@@ -61,6 +61,11 @@ EVIDENCE_ITEM = {
                                  "most 300 characters. Give it for every online item: the layer keeps no other content "
                                  "of mail, chat or documents, so without it the claim can't be checked later. Optional "
                                  "for local events. It's redacted and deleted with the claim."},
+        "said_by": {"type": "string", "maxLength": 200,
+                    "description": "Online evidence: who wrote the quoted words, as the message or comment shows its "
+                                   "sender: me, or their email address. Needed when a commitment quotes a message: "
+                                   "the owner of a commitment is the person who said it. Never work it out from the "
+                                   "text; leave it out if the item doesn't show who wrote it."},
     },
     "required": [],
     "additionalProperties": False,
@@ -71,7 +76,8 @@ EVIDENCE = {
     "items": EVIDENCE_ITEM,
     "description": "Required, at least one item. Each item is either {event_id} for something a read tool returned, "
                    "or {artifact_id, artifact_kind, read_at, title, url} for something you read through a connector. "
-                   "A link inside the claim text is not evidence.",
+                   "A link inside the claim text is not evidence. A commitment needs a quote of the promise itself, "
+                   "in the owner's own words.",
 }
 
 CLAIM_FIELDS = {

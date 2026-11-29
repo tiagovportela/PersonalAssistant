@@ -100,10 +100,12 @@ def evidence_text(db, claim_id, version):
             parts.append(esc((row["title"] if row and row["title"] else e["event_id"])[:120]))
         elif e.get("url", "").startswith(("https://", "http://")):
             parts.append(f'<a href="{html.escape(e["url"])}">{esc((e.get("title") or e["artifact_id"])[:120])}</a>'
-                         + (f": “{esc(e['quote'][:200])}”" if e.get("quote") else ""))
+                         + (f": “{esc(e['quote'][:200])}”" + (f", said by {esc(e['said_by'])}" if e.get("said_by") else "")
+                            if e.get("quote") else ""))
         else:
             parts.append(esc((e.get("title") or e.get("artifact_id") or "")[:120])
-                         + (f": “{esc(e['quote'][:200])}”" if e.get("quote") else ""))
+                         + (f": “{esc(e['quote'][:200])}”" + (f", said by {esc(e['said_by'])}" if e.get("said_by") else "")
+                            if e.get("quote") else ""))
     return " · ".join(p for p in parts if p)
 
 

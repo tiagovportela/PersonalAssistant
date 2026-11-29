@@ -276,6 +276,8 @@ def click(item, function="confirm", user=ME, space=DM, text=None, message=None, 
 def propose(db, text, kind="fact", **extra):
     evidence = [{"artifact_id": f"gmail:{secrets.token_hex(4)}", "artifact_kind": "message", "title": "Re: VAT",
                  "url": "https://mail.google.com/mail/u/0/#inbox/1", "read_at": "2026-11-26T18:00:00Z"}]
+    if kind == "commitment":  # a commitment quotes the promise, in its owner's words
+        evidence[0].update(quote="I'll do it by Friday.", said_by=extra.get("owner", "me"))
     return writes.propose_claim(db, {"type": kind, "text": text, "project": "billing", "evidence": evidence, **extra})["claim_id"]
 
 
