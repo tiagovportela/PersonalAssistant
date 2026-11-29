@@ -12,7 +12,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE schema_version (version INTEGER NOT NULL) STRICT;
-INSERT INTO schema_version VALUES (12);
+INSERT INTO schema_version VALUES (13);
 
 -- Sources: each allowlisted repository, folder or profile ------------------
 
@@ -641,6 +641,7 @@ CREATE TABLE claim_checks (
     quote         TEXT,                        -- the passage it quoted, as it gave it
     quote_found   INTEGER NOT NULL DEFAULT 0,  -- 1 when code found the quote in the evidence
     evidence      TEXT NOT NULL CHECK (evidence IN ('local', 'online', 'mixed', 'none')),
-    run_id        INTEGER                      -- run_records.id of the checker run, kind 'check'
+    run_id        INTEGER,                     -- run_records.id of the checker run, kind 'check'
+    why           TEXT                         -- the checker's one-sentence reason
 ) STRICT;
 CREATE INDEX claim_checks_by_claim ON claim_checks (claim_id, version);
