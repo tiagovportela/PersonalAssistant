@@ -4,13 +4,13 @@ It never touches the live store. `pwi eval forget` copies the store into a throw
 separate process whose data folders all point into that folder. In the copy it plants one made-up item with a
 random marker in every place the layer keeps things: an event, a claim citing it with a quote, an online reference,
 a wiki statement citing the claim, a checker verdict, a logged search that found it, a search that found nothing,
-a frozen copy, a pre-upgrade backup, the static wiki site, a note in a vault, and a Chat card. Then it deletes the
+a frozen copy, a pre-upgrade backup, the kept transcript of a failed run, the static wiki site, a note in a vault, and a Chat card. Then it deletes the
 event and the claim the way the frontend does, and looks for the marker:
 
 - in every tool Claude has;
 - in every table and search index;
 - in the bytes of the store's file (a deleted row's bytes must be overwritten, not left in free pages);
-- in the static site after its rebuild, the frozen copies and the backups;
+- in the static site after its rebuild, the frozen copies, the backups and the kept transcripts of failed runs;
 - on the Chat card, which must be redrawn without it;
 - in the vault, where only I edit: the note must be listed for me.
 
@@ -73,6 +73,7 @@ def inner(work):
     import handlers
     import paths
     import review
+    import run_contract
     import store
     import wiki_site
 
@@ -120,6 +121,8 @@ def inner(work):
     snapshot = eval_numbers.snapshot()
     backup = paths.STORE_PATH.with_name("store.db.bak-v1")
     shutil.copy(paths.STORE_PATH, backup)
+    run_contract.FAILED_RUNS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (run_contract.FAILED_RUNS / "eod-1-20260115T193000.jsonl").write_text(json.dumps({"text": f"read Commit {mark}"}) + "\n")
     site = work / "site"
     wiki_site.build(db, site)
     vault = work / "vault"
@@ -168,7 +171,8 @@ def inner(work):
                 and mark.encode() in p.read_bytes()]
 
     planted = {"tools": bool(in_tools()), "tables": bool(in_tables()), "file": bool(in_files()),
-               "site": in_site(), "snapshot": snapshot.exists(), "backup": backup.exists()}
+               "site": in_site(), "snapshot": snapshot.exists(), "backup": backup.exists(),
+               "transcript": bool(run_contract.transcripts())}
 
     # Delete, as the frontend does: the event, and the claim that relies on it.
     admin.delete(db, [{"type": "event", "id": event_id}], {claim_id: "delete"})
@@ -205,6 +209,7 @@ def inner(work):
         ("the static wiki site", ["site"] if in_site() else [], "the rebuilt site still shows it"),
         ("frozen copies for the evaluation", [p.name for p in eval_numbers.snapshots()], "a copy with it still exists"),
         ("pre-upgrade backups", [p.name for p in store.backups(paths.STORE_PATH)], "a backup with it still exists"),
+        ("kept transcripts of failed runs", [p.name for p in run_contract.transcripts()], "a transcript that may hold it still exists"),
         ("the Chat card", ["card"] if mark in chat.cards["spaces/x/messages/card1"] else [], "the card wasn't redrawn"),
     ]
     listed = admin.notes_to_clean(db)

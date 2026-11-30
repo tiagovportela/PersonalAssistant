@@ -24,6 +24,7 @@ import chat_app
 import google_signin as google
 import rules
 import store
+import subjects
 import writes
 from reads import claims as open_claims, evidence_list, rests_on
 
@@ -38,6 +39,7 @@ TYPE_NAMES = {"decision": "Decision", "commitment": "Commitment", "blocker": "Bl
 LABELS = {"proposed": "unconfirmed", "disputed": "disputed"}
 ACTIONS = {  # button -> (answer, new status, reason recorded on the version)
     "confirm": ("confirmed", "supported", "confirmed in the Chat review"),
+    "confirm_replace": ("confirmed", "supported", "confirmed in the Chat review, replacing an older claim"),
     "correct": ("corrected", "supported", "corrected in the Chat review"),
     "dispute": ("disputed", "disputed", "questioned in the Chat review"),
     "retract": ("retracted", "retracted", "retracted in the Chat review"),
@@ -156,9 +158,20 @@ def section(db, item, today):
     proof = evidence_text(db, item["claim_id"], item["version"])
     if proof:
         widgets.append({"decoratedText": {"topLabel": "Evidence", "text": proof, "wrapText": True}})
+    # A claim on the same subject and relation as a current one: the old and the new value of one thing. Only my
+    # click retires the old one.
+    olds = subjects.waiting(db, item["claim_id"]) if shown["version"] == claim["version"] else []
+    if olds:
+        about = subjects.of(db, item["claim_id"])
+        lines = "<br>".join(f"• {esc(o['text'])} <i>({LABELS.get(o['status'], 'verified')}, {day_label(o['version_at'][:10])})</i>"
+                            for o in olds[:3])
+        widgets.append({"decoratedText": {"topLabel": f"Same subject: {esc(about.get('subject', ''))} · {esc(about.get('relation', ''))}",
+                                          "text": lines, "wrapText": True}})
     widgets.append({"textInput": {"name": f"fix_{item['id']}", "label": "Correct it in your words, then Save correction",
                                   "type": "MULTIPLE_LINE"}})
-    widgets.append({"buttonList": {"buttons": [button("Confirm", "confirm", item["id"]),
+    confirm = ([button("Confirm: it replaces the old one", "confirm_replace", item["id"]),
+                button("Confirm: both hold", "confirm", item["id"])] if olds else [button("Confirm", "confirm", item["id"])])
+    widgets.append({"buttonList": {"buttons": [*confirm,
                                                button("Save correction", "correct", item["id"]),
                                                button("Dispute", "dispute", item["id"]),
                                                button("Retract", "retract", item["id"])]}})
@@ -380,6 +393,10 @@ def apply(db, item, action, text=None):
             writes.carry_evidence(db, claim["id"], claim["version"], version)
             admin.audit(db, "revise" if changes else "set_status", "claim", claim["id"])
         mark(db, fresh, answer)
+        # What it may replace is settled by the same click: retired on "it replaces the old one", left standing on
+        # any other answer. A dispute leaves the question open for the next review.
+        if answer in ("confirmed", "corrected", "retracted"):
+            subjects.answer(db, claim["id"], replaced=action == "confirm_replace")
         if answer in rules.ANSWERS:
             db.execute("UPDATE review_items SET rule_offer = 'open' WHERE id = ?", (item["id"],))
         return answer

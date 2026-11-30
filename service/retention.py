@@ -139,6 +139,10 @@ def run(store_path, now=None):
                 counts["agent_runs"] = db.execute("DELETE FROM eod_runs WHERE started_at < ?", (before,)).rowcount
                 counts["wiki_runs"] = db.execute("DELETE FROM wiki_runs WHERE started_at < ?", (before,)).rowcount
                 counts["run_records"] = db.execute("DELETE FROM run_records WHERE recorded_at < ?", (before,)).rowcount
+                import run_contract  # here: a failed run's kept transcript follows the audit trail
+                from datetime import datetime
+                counts["failed_run_transcripts"] = run_contract.expire_transcripts(
+                    datetime.fromisoformat(before.replace("Z", "+00:00")).timestamp())
                 counts["reviews"] = db.execute("DELETE FROM review_batches WHERE posted_at < ? AND status <> 'open'",
                                                (before,)).rowcount
             before = cutoff(db, "wiki_version", now)

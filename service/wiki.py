@@ -752,6 +752,115 @@ def check_cites(db, reader, page, block, where, problems):
     return rows, sorted(set(links))
 
 
+# After a compile (docs/sota_plan.md, step 2.6) -------------------------------------------
+# A rewrite can lose facts without anyone noticing, and can add words no source backs. Code can't read meaning, but
+# it can follow citations: a fact is on the page while something still cites its evidence.
+
+GROWTH = 2  # a statement may be this many times as long as what it cites, plus GROWTH_SLACK characters
+GROWTH_SLACK = 200
+DROPPED_SHOWN = 10
+
+
+def evidence_keys(statement):
+    """What a statement rests on, as keys that survive a reworded sentence and a newer commit of the same file."""
+    keys = set()
+    for c in statement["cites"]:
+        if c["claim_id"]:
+            keys.add(("claim", c["claim_id"]))
+        elif c["event_id"]:
+            keys.add(("event", c["event_id"]))
+        elif c["commit_sha"]:
+            keys.add(("repo", c["source_id"], c["path"]))
+    return keys
+
+
+def facts_between(reader, old_sections, new_sections):
+    """What a rewrite did to the page's facts: {kept, added, dropped, lost}. A statement is kept while the new page
+    still cites any of its evidence. `lost` lists the dropped ones whose evidence still stands and that Claude may
+    see: those weren't dropped because they stopped being true by the layer's record."""
+    now = set().union(*[evidence_keys(st) for s in new_sections for st in s["statements"]] or [set()])
+    before = set().union(*[evidence_keys(st) for s in old_sections for st in s["statements"]] or [set()])
+    kept, lost, dropped = 0, [], 0
+    for s in old_sections:
+        for st in s["statements"]:
+            keys = evidence_keys(st)
+            if not keys:
+                continue
+            if keys & now:
+                kept += 1
+                continue
+            dropped += 1
+            verdict = reader.judge(st["cites"])
+            if verdict and not st["kind"]:
+                lost.append({"section": s["id"], "text": st["text"], "label": verdict["label"], "cites": verdict["cites"]})
+    added = sum(1 for s in new_sections for st in s["statements"] if evidence_keys(st) and not evidence_keys(st) & before)
+    return {"kept": kept, "added": added, "dropped": dropped, "lost": lost}
+
+
+def facts_of_versions(db, page_id, before, after):
+    """facts_between for two stored versions of a page; version 0 is no page."""
+    old = stored_sections(db, page_id, before) if before else []
+    new = stored_sections(db, page_id, after) if after else []
+    found = facts_between(Reader(db), old, new)
+    return {**found, "lost": len(found["lost"])}
+
+
+def grows_past(db, block, cites, where, problems):
+    """Refuses a statement much longer than what it cites, when all it cites is claims and events: the extra words
+    rest on nothing. A statement citing a file or a commit is left alone: the layer doesn't measure a file."""
+    source = 0
+    for c in cites:
+        if c["claim_id"]:
+            row = db.execute("SELECT text FROM claims_for_claude WHERE id = ?", (c["claim_id"],)).fetchone()
+            source += len(row["text"]) if row else 0
+        elif c["event_id"]:
+            row = db.execute("SELECT title, payload FROM events_for_claude WHERE id = ?", (c["event_id"],)).fetchone()
+            if row:
+                source += len(row["title"] or "") + len((json.loads(row["payload"] or "{}").get("body") or ""))
+        elif c["commit_sha"]:
+            return
+    text = plain(block["text"])
+    if source and len(text) > GROWTH * source + GROWTH_SLACK:
+        problems.append(f"{where}: it says more than what it cites: {len(text)} characters on {source} of evidence. "
+                        "Cite what the rest rests on, split it into statements that each cite their own evidence, or cut it.")
+
+
+def status_behind(db, page, before, sent):
+    """A project page's status is written from the project's current claims each time, never carried forward:
+    if claims changed since the page's last version and the update doesn't send status, say so. It's a warning, so
+    a small fix elsewhere on the page isn't held up; an unattended compile that leaves it so is recorded
+    (status_carried)."""
+    if page["kind"] != "project" or not before or "status" in sent or not page["project_id"]:
+        return None
+    if not db.execute("SELECT 1 FROM wiki_sections WHERE page_id = ? AND version = ? AND section_id = 'status'",
+                      (page["id"], before["version"])).fetchone():
+        return None
+    changed = db.execute("SELECT COUNT(*) FROM claims_for_claude WHERE project_id = ? AND type <> 'session_note'"
+                         " AND version_at > ?", (page["project_id"], before["written_at"])).fetchone()[0]
+    if not changed:
+        return None
+    return (f"{changed} claim{'s' if changed != 1 else ''} on this project changed since the page's last version "
+            f"({before['written_at'][:10]}), and you didn't send status. Send the status section again, written from "
+            "get_project's current claims (open blockers, open commitments, recent decisions), not from its old text.")
+
+
+def status_carried(db, page_id, before, after):
+    """How many of the project's claims changed between two versions of its page while its status kept the same
+    words: 0 when status was rewritten, the page has none, or nothing changed."""
+    page = db.execute("SELECT kind, project_id FROM wiki_pages WHERE id = ?", (page_id,)).fetchone()
+    old = db.execute("SELECT written_at FROM wiki_versions WHERE page_id = ? AND version = ?", (page_id, before)).fetchone()
+    if not page or page["kind"] != "project" or not old or not page["project_id"]:
+        return 0
+
+    def words(version):
+        return [st["text"] for s in stored_sections(db, page_id, version) if s["id"] == "status" for st in s["statements"]]
+
+    if not words(before) or words(before) != words(after):
+        return 0
+    return db.execute("SELECT COUNT(*) FROM claims_for_claude WHERE project_id = ? AND type <> 'session_note'"
+                      " AND version_at > ?", (page["project_id"], old["written_at"])).fetchone()[0]
+
+
 def save_version(db, page, sections, summary, key_terms, built_from, written_by, reason):
     """Saves the next version of a page, whole, and moves the search index to it. Inside a transaction."""
     now = store.now()
@@ -890,6 +999,7 @@ def propose_wiki_update(db, args):
                 statements.append(check_image(db, block["image"], spot, problems))
             else:
                 cites, links = check_cites(db, reader, page, block, spot, problems)
+                grows_past(db, block, cites, spot, problems)
                 statements.append({"text": block["text"].strip(), "style": block.get("style", "paragraph"),
                                    "cites": cites, "links": links, "kind": None, "block": None})
         sent[sid] = {"id": sid, "heading": section.get("heading", "").strip() or None,
@@ -950,6 +1060,9 @@ def propose_wiki_update(db, args):
     if labels["unconfirmed"]:
         warnings.append(f"{labels['unconfirmed']} of the statements you sent rest, at least in part, on unconfirmed claims or events: "
                         "they show as unconfirmed, and disappear if those expire unconfirmed.")
+    behind = status_behind(db, page, before, sent)
+    if behind:
+        warnings.append(behind)
     if chars > PAGE_CHARS * 0.8:
         warnings.append(f"The page holds {chars} of its {PAGE_CHARS} characters.")
     cited_repos = {str(c["source_id"]) for st in new_statements for c in st["cites"] if c["source_id"]}
@@ -961,6 +1074,14 @@ def propose_wiki_update(db, args):
                "sections_saved": [sid for sid in sent if sid not in removed], "sections_removed": removed,
                "statements_sent": len(new_statements), "labels": dict(labels), "page_chars": chars,
                "page_budget": PAGE_CHARS}
+    facts = facts_between(reader, old, merged)
+    summary["facts"] = {"kept": facts["kept"], "added": facts["added"], "dropped": facts["dropped"]}
+    if facts["lost"]:
+        summary["dropped_but_supported"] = facts["lost"][:DROPPED_SHOWN]
+        summary["hint"] = (f"{len(facts['lost'])} statement{'s' if len(facts['lost']) != 1 else ''} would leave the page "
+                           "though their evidence stands, and nothing else on the page cites it. If they're no longer "
+                           "true, or belong on another page, fine: say so in your reply. Otherwise put them back, "
+                           "reworded if you like, before you finish.")
     sent_diagrams = [st["block"] for st in new_statements if st["kind"] == "diagram"]
     if sent_diagrams:
         summary["layout"] = [{"diagram": b["id"], "warnings": b.get("warnings", [])} for b in sent_diagrams]

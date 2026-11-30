@@ -85,8 +85,8 @@ def main():
     forgotten = eval_forget.run(paths.STORE_PATH)
     check("the forget test plants the item everywhere before deleting it",
           not forgotten.get("error") and forgotten["planted_everywhere"])
-    check("after the delete it's gone from tools, tables and indexes, the files' bytes, the site, copies, backups and the Chat card",
-          all(p["gone"] for p in forgotten["places"]) and len(forgotten["places"]) == 7 and forgotten["ok"])
+    check("after the delete it's gone from tools, tables and indexes, the files' bytes, the site, copies, backups, kept transcripts and the Chat card",
+          all(p["gone"] for p in forgotten["places"]) and len(forgotten["places"]) == 8 and forgotten["ok"])
     check("the vault note that mentions the deleted claim is listed for me, and the known limits are stated",
           forgotten["vault"]["note_listed_for_me"] and len(forgotten["known_limits"]) == 2)
 

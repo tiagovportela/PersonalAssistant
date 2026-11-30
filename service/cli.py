@@ -545,6 +545,23 @@ def eod_command(db, args):
                 pinned = eod.set_model(db, "" if args.id == "default" else args.id)
                 print(f"Unattended runs now use {pinned}. Each run records the models that answered." if pinned else
                       "The pin is removed: unattended runs use Claude Code's default.")
+        elif args.step == "budget":
+            import run_contract
+            if args.turns is not None or args.cost is not None:
+                try:
+                    run_contract.set_budget(db, args.kind, args.turns, args.cost)
+                except ValueError as e:
+                    print(e)
+                    return 1
+            caps, took = run_contract.budgets(db), run_contract.used(db)
+            names = {"eod": "the 19:30 run", "eod_finish": "the notes rewrite", "wiki": "a wiki page"}
+            print("A run that reaches a cap is stopped and recorded as such; what it saved before that is kept.")
+            for kind in run_contract.KINDS:
+                t = took[kind]
+                seen = (f"the last {t['runs']} took at most {t['most_turns']} turns and ${t['most_cost']:.2f}"
+                        + (f"; {t['capped']} stopped at a cap" if t["capped"] else "")) if t["runs"] else "no run recorded yet"
+                print(f"  {kind:<11} {names[kind]:<18} {caps[kind]['turns']:>4} turns  ${caps[kind]['cost']:>6.2f}   ({seen})")
+            print("Change one: pwi eod budget --kind eod --turns 300 --cost 20")
         elif args.step == "check":
             done = eod.check(db, args.allow or (), args.block or (), accept=args.accept, unfix=args.unfix)
             print("Connected: " + ", ".join(f"{m['name']} ({m['status']})" for m in done["servers"]))
@@ -764,6 +781,10 @@ def main():
     setup.add_argument("--model", help="pin the model every unattended run uses (default: keep the current choice)")
     pin = agent.add_parser("model", help="show or pin the model every unattended run uses")
     pin.add_argument("id", nargs="?", help="a model id or alias, as `claude --model` takes; 'default' removes the pin")
+    budget = agent.add_parser("budget", help="show or set the cap on turns and cost for each kind of run")
+    budget.add_argument("--kind", choices=("eod", "eod_finish", "wiki"), default="eod")
+    budget.add_argument("--turns", type=int, help="most turns a run may take")
+    budget.add_argument("--cost", type=float, help="most dollars a run may cost")
     checking = agent.add_parser("check", help="which tools it gets")
     checking.add_argument("--allow", action="append", metavar="TOOL", help="allow this tool too")
     checking.add_argument("--block", action="append", metavar="TOOL", help="deny this tool")

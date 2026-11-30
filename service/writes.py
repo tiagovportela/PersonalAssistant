@@ -16,6 +16,7 @@ import unicodedata
 
 import contradictions
 import store
+import subjects
 from redact import redact
 from collect_git import github_repo
 from reads import LABELS, OPEN, find_project
@@ -208,6 +209,10 @@ def result_for(db, claim_id, **extra):
 def propose_claim(db, args):
     check_fields(db, args)
     check_commitment(db, args)
+    try:
+        pair = subjects.check(args)
+    except subjects.Invalid as e:
+        raise Refused(str(e)) from None
     text = args["text"].strip()
 
     def work():
@@ -241,6 +246,13 @@ def propose_claim(db, args):
                               "one superseded; if they don't conflict, link them (rel: related). Nothing is overwritten.")
         if similar:
             result["similar_claims"] = similar
+        same = subjects.record(db, claim_id, project, pair)
+        if same:
+            result["same_subject"] = same
+            result["hint_same_subject"] = (
+                f"{'These claims are' if len(same) > 1 else 'This claim is'} about the same thing ({pair['subject']}, "
+                f"{pair['relation']}). Tell me: the review will ask me whether the new one replaces "
+                f"{'them' if len(same) > 1 else 'it'} or both hold. Don't link or change them yourself.")
         return result
 
     return transaction(db, work)

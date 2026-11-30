@@ -45,6 +45,9 @@ When you're done, the layer posts the unconfirmed claims to my direct message wi
    - Prefer fewer, meaningful claims: at most 25 today.
 6. **Write the notes**, as described below.
 7. **Reply** in a few lines: the notes written, how many claims and session notes you saved, and the connectors you checked or couldn't use. That reply goes to the layer's log; I read the notes.
+   End the reply with one line in exactly this form, which the layer's code compares with what it finds in the store and the vault:
+   `RUN REPORT: {"claims_saved": 0, "session_notes_saved": 0, "notes_written": 0, "connectors_unavailable": [], "unfinished": ""}`
+   Count only the `propose_claim` and `save_session_note` calls that answered `created: true`, and the note files you created or changed. Name each connector you couldn't use, and say in `unfinished` what you couldn't do, or leave it empty. Report what happened, not what was planned: a wrong count is recorded as a mismatch.
 
 ## The notes folder
 

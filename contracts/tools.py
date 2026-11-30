@@ -367,7 +367,16 @@ TOOLS = [
           "at least one event id from a read tool, or one online item you read through a connector. "
           "If you have no evidence, don't save the claim; tell me instead. "
           "If the same claim already exists, returns it instead of creating a duplicate.",
-          obj({"type": {"type": "string", "enum": CLAIM_TYPES}, **CLAIM_FIELDS, "evidence": EVIDENCE},
+          obj({"type": {"type": "string", "enum": CLAIM_TYPES}, **CLAIM_FIELDS, "evidence": EVIDENCE,
+               "subject": {"type": "string", "maxLength": 80,
+                           "description": "Decisions and facts that set a value which can change: what it's about, as "
+                                          "a short name, e.g. billing-service. Needs relation. Reuse the subject and "
+                                          "relation of an existing claim on the same thing, as results show them, so "
+                                          "the layer can tell a new value from an old one."},
+               "relation": {"type": "string", "maxLength": 80,
+                            "description": "Which property of the subject the claim sets, e.g. retry policy, owner, "
+                                           "database, release date. Needs subject."},
+               "true_from": {**DAY, "description": "The date from which it holds, only if the source says."}},
               ["type", "text", "evidence"])),
     write("update_claim",
           "Adds a corrected version of a claim. Old versions are kept. A content change by you makes the "
