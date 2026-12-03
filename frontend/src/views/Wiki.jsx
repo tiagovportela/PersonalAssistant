@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, whenUtc } from "../api.js";
+import { CopyPage } from "../components/CopyPage.jsx";
 import { Graph } from "../components/Graph.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { Label, LabelBar, LABELS, Modal, Snippet, Sources } from "../components/WikiParts.jsx";
+import { Label, LabelBar, LABELS, Modal, pageHref, Sources } from "../components/WikiParts.jsx";
 import { Loading, Page, Problem, useAction, useLoad } from "../components/ui.jsx";
 
 const KINDS = ["project", "topic", "person"];
@@ -13,7 +14,6 @@ const PROBLEM_NAMES = {
   file_changed: "Cited file changed", diagram_stale: "Diagram out of date", broken_link: "Broken link",
   orphan: "Nothing links here", topic_one_project: "Topic with one project", near_budget: "Near its size limit",
 };
-const pageHref = (id, section) => `#wiki/${encodeURIComponent(id)}${section ? `/${encodeURIComponent(section)}` : ""}`;
 const by = (who) => (who === "me" ? "you" : "Claude");
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -26,48 +26,6 @@ export function Wiki({ route }) {
 }
 
 // The wiki at a glance ----------------------------------------------------------------------------------
-
-function Search() {
-  const [text, setText] = useState("");
-  const [found, setFound] = useState(null);
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  useEffect(() => {
-    const q = text.trim();
-    if (q.length < 2) { setFound(null); return undefined; }
-    let current = true;
-    const timer = setTimeout(() => {
-      api(`wiki-search?q=${encodeURIComponent(q)}`)
-        .then((d) => current && setFound({ results: d.results }))
-        .catch((e) => current && setFound({ error: e.message }));
-    }, 200);
-    return () => { current = false; clearTimeout(timer); };
-  }, [text]);
-  const results = found?.results || [];
-  return (
-    <div className="w-search" ref={box}
-      onBlur={(e) => { if (!box.current.contains(e.relatedTarget)) setOpen(false); }}
-      onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); box.current.querySelector("input").focus(); } }}>
-      <Icon name="search" />
-      <input type="search" value={text} placeholder="Search the wiki" aria-label="Search the wiki" autoComplete="off"
-        aria-expanded={open && Boolean(found)} aria-controls="wiki-results"
-        onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} />
-      {open && found && (
-        <div className="popover w-results" id="wiki-results" role="region" aria-label="Search results" aria-live="polite">
-          {found.error && <p className="problem">{found.error}</p>}
-          {!found.error && results.length === 0 && <p>Nothing matches “{text.trim()}”.</p>}
-          {results.map((r, i) => (
-            <a key={i} href={pageHref(r.page, r.section)} onClick={() => setOpen(false)}>
-              <strong>{r.title}</strong>{r.heading ? <span className="quiet"> · {r.heading}</span> : null}
-              {r.stale && <span className="w-state stale">stale</span>}
-              <span className="snippet"><Snippet text={r.snippet || r.summary} /></span>
-            </a>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Finding({ f, withPage }) {
   return (
@@ -137,7 +95,6 @@ function WikiHome() {
     <Page
       title="Wiki"
       intro="What Claude knows about your work, one page per project, person and topic, every statement labelled with what it rests on."
-      actions={<Search />}
     >
       <Loading state={wiki}>
         {data && (
@@ -532,6 +489,27 @@ function DeletePage({ p }) {
   );
 }
 
+// The section the reader is in: the last one whose heading has passed under the top bar.
+function useSectionInView(ids) {
+  const [active, setActive] = useState(ids[0]);
+  const key = ids.join("|");
+  useEffect(() => {
+    const names = key ? key.split("|") : [];
+    const look = () => {
+      let current = names[0];
+      for (const name of names) {
+        const top = document.getElementById(`sec-${name}`)?.getBoundingClientRect().top;
+        if (top !== undefined && top <= 120) current = name;
+      }
+      setActive(current);
+    };
+    look();
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
+  }, [key]);
+  return active;
+}
+
 function WikiPage({ id, section }) {
   const page = useLoad(`wiki/${encodeURIComponent(id)}`);
   const p = page.data;
@@ -557,35 +535,42 @@ function WikiPage({ id, section }) {
     return { nodes, edges };
   }, [v]);
   const sections = v?.content || [];
+  const listed = (v ? sections : p?.sections) || [];
+  const reading = useSectionInView(listed.map((s) => s.id));
 
   return (
     <section className="page">
-      <p className="crumbs"><a href="#wiki"><Icon name="back" />Wiki</a>{p && <span aria-hidden="true">/</span>}{p && KIND_MANY[p.kind]}</p>
       <Loading state={page}>
         {p && (
-          <>
-            <header className="w-head">
-              <p className="eyebrow">{KIND_ONE[p.kind]} page</p>
-              <h1>{p.title}</h1>
-              {v?.summary && <p className="lede">{v.summary}</p>}
-              <p className="w-meta">
-                {p.versions.length > 0
-                  ? <span>v{p.versions[0].version} · updated {whenUtc(p.versions[0].written_at)} by {by(p.versions[0].written_by)}</span>
-                  : <span>Not written yet</span>}
-                {v?.built_from?.length > 0 && (
-                  <span>built from {v.built_from.map((b) => <code key={b.repo}>{b.repo}@{b.commit.slice(0, 8)}</code>)}</span>
-                )}
-                {v?.key_terms?.length > 0 && <span>key terms: {v.key_terms.join(", ")}</span>}
-              </p>
-            </header>
-            {p.confidential && (
-              <div className="w-notice" role="note"><Icon name="lock" /><p><strong>Confidential.</strong> Claude never sees this page or its project; only you do, here.</p></div>
-            )}
-            {v?.stale?.is_stale && (
-              <div className="w-notice warn" role="note"><Icon name="alert" /><p><strong>Stale.</strong> {(v.stale.why || []).join(" ")}</p></div>
-            )}
-            <div className="w-page">
-              <article className="panel w-article" aria-label={p.title}>
+          <div className="w-page">
+            <div className="w-doc">
+              <nav className="crumbs" aria-label="Where this page is">
+                <a href="#wiki">Wiki</a><Icon name="right" /><span>{KIND_MANY[p.kind]}</span>
+              </nav>
+              <header className="w-head">
+                <div className="w-title">
+                  <h1>{p.title}</h1>
+                  <CopyPage page={p.page} />
+                </div>
+                {v?.summary && <p className="lede">{v.summary}</p>}
+                <p className="w-meta">
+                  <span>{KIND_ONE[p.kind]} page</span>
+                  {p.versions.length > 0
+                    ? <span>v{p.versions[0].version} · updated {whenUtc(p.versions[0].written_at)} by {by(p.versions[0].written_by)}</span>
+                    : <span>Not written yet</span>}
+                  {v?.built_from?.length > 0 && (
+                    <span>built from {v.built_from.map((b) => <code key={b.repo}>{b.repo}@{b.commit.slice(0, 8)}</code>)}</span>
+                  )}
+                  {v?.key_terms?.length > 0 && <span>key terms: {v.key_terms.join(", ")}</span>}
+                </p>
+              </header>
+              {p.confidential && (
+                <div className="w-notice" role="note"><Icon name="lock" /><p><strong>Confidential.</strong> Claude never sees this page or its project; only you do, here.</p></div>
+              )}
+              {v?.stale?.is_stale && (
+                <div className="w-notice warn" role="note"><Icon name="alert" /><p><strong>Stale.</strong> {(v.stale.why || []).join(" ")}</p></div>
+              )}
+              <article className="w-article" aria-label={p.title}>
                 {v ? sections.map((s) => <Section key={s.id} s={s} />)
                   : p.sections.length > 0 ? p.sections.map((s) => (
                     <section key={s.id} className="w-section" id={`sec-${s.id}`}>
@@ -595,45 +580,46 @@ function WikiPage({ id, section }) {
                   )) : <p className="empty">Not written yet. The compile run writes it, or ask Claude to.</p>}
                 {v && sections.length === 0 && <p className="empty">Not written yet. The compile run writes it, or ask Claude to.</p>}
               </article>
-
-              <aside className="w-rail" aria-label="About this page">
-                {(v ? sections : p.sections).length > 1 && (
-                  <nav className="panel" aria-labelledby="toc-title">
-                    <h3 id="toc-title"><Icon name="list" />Contents</h3>
-                    <ul className="toc">
-                      {(v ? sections : p.sections).map((s) => <li key={s.id}><a href={pageHref(p.page, s.id)}>{s.heading}</a></li>)}
-                    </ul>
-                  </nav>
-                )}
-                {v && (
-                  <section className="panel" aria-labelledby="evidence-title">
-                    <h3 id="evidence-title"><Icon name="check" />Evidence</h3>
-                    <LabelBar counts={labels} />
-                  </section>
-                )}
-                {p.lint.length > 0 && (
-                  <section className="panel" aria-labelledby="lint-title">
-                    <h3 id="lint-title"><Icon name="alert" />Needs attention <span className="count">{p.lint.length}</span></h3>
-                    <ul className="w-rows">{p.lint.map((f, i) => <Finding key={i} f={f} />)}</ul>
-                  </section>
-                )}
-                <Notes key={p.notes?.changed_at || "none"} p={p} onSaved={page.reload} />
-                {local && local.nodes.length > 1 && (
-                  <section className="panel" aria-labelledby="links-title">
-                    <h3 id="links-title"><Icon name="globe" />Linked pages</h3>
-                    <Graph nodes={local.nodes} edges={local.edges} size="local" here={v.page} href={(x) => pageHref(x)}
-                      label={`Pages linked with ${p.title}`} />
-                    <ul className="links">
-                      {(v.links || []).map((l) => <li key={`o-${l.page}`}><Icon name="out" label="Links to" /><a href={pageHref(l.page)}>{l.title || l.page}</a></li>)}
-                      {(v.linked_from || []).map((l) => <li key={`i-${l.page}`}><Icon name="in" label="Linked from" /><a href={pageHref(l.page)}>{l.title || l.page}</a></li>)}
-                    </ul>
-                  </section>
-                )}
-                {p.versions.length > 0 && <Versions p={p} onChanged={page.reload} />}
-                <DeletePage p={p} />
-              </aside>
             </div>
-          </>
+
+            <aside className="w-rail" aria-label="About this page">
+              {listed.length > 1 && (
+                <nav className="toc-box" aria-label="On this page">
+                  <ul className="toc">
+                    {listed.map((s) => (
+                      <li key={s.id}><a href={pageHref(p.page, s.id)} aria-current={s.id === reading ? "true" : undefined}>{s.heading}</a></li>
+                    ))}
+                  </ul>
+                </nav>
+              )}
+              {v && (
+                <section className="panel" aria-labelledby="evidence-title">
+                  <h3 id="evidence-title"><Icon name="check" />Evidence</h3>
+                  <LabelBar counts={labels} />
+                </section>
+              )}
+              {p.lint.length > 0 && (
+                <section className="panel" aria-labelledby="lint-title">
+                  <h3 id="lint-title"><Icon name="alert" />Needs attention <span className="count">{p.lint.length}</span></h3>
+                  <ul className="w-rows">{p.lint.map((f, i) => <Finding key={i} f={f} />)}</ul>
+                </section>
+              )}
+              <Notes key={p.notes?.changed_at || "none"} p={p} onSaved={page.reload} />
+              {local && local.nodes.length > 1 && (
+                <section className="panel" aria-labelledby="links-title">
+                  <h3 id="links-title"><Icon name="globe" />Linked pages</h3>
+                  <Graph nodes={local.nodes} edges={local.edges} size="local" here={v.page} href={(x) => pageHref(x)}
+                    label={`Pages linked with ${p.title}`} />
+                  <ul className="links">
+                    {(v.links || []).map((l) => <li key={`o-${l.page}`}><Icon name="out" label="Links to" /><a href={pageHref(l.page)}>{l.title || l.page}</a></li>)}
+                    {(v.linked_from || []).map((l) => <li key={`i-${l.page}`}><Icon name="in" label="Linked from" /><a href={pageHref(l.page)}>{l.title || l.page}</a></li>)}
+                  </ul>
+                </section>
+              )}
+              {p.versions.length > 0 && <Versions p={p} onChanged={page.reload} />}
+              <DeletePage p={p} />
+            </aside>
+          </div>
         )}
       </Loading>
     </section>

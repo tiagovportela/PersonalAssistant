@@ -1,33 +1,47 @@
-/* The static wiki's stylesheet: plain, readable text, and the look of the diagrams, whose SVG uses classes only.
-   The site is for agents first; the app's Wiki section (pwi open) is where it's browsed. */
+/* The static wiki's stylesheet: plain, readable text in the app's look (serif headings, muted prose, flat grey
+   cards, hairline tables), and the look of the diagrams, whose SVG uses classes only. System fonts only: the
+   site's CSP loads nothing but this file. The site is for agents first; the app's Wiki section (pwi open) is
+   where it's browsed. */
 
 :root {
-  --bg: #ffffff; --text: #242424; --text-2: #686b70; --border: #e0e1dd; --soft: #f3f3f1;
-  --green: #65bc9d; --blue: #628ac8; --purple: #a18bd4; --amber: #d6ae65; --rose: #d98298; --line: #909399;
-  --green-ink: #2e7459; --blue-ink: #3b62a0; --purple-ink: #6a52a8; --amber-ink: #80601c; --rose-ink: #a3405c;
+  --bg: #ffffff; --text: #1a1a1a; --text-2: #666666; --border: #e0e0e0; --soft: #f3f3f3;
+  --green: #10a122; --blue: #257de0; --purple: #785ee8; --amber: #fbb315; --rose: #dc3c3d; --line: #a3a3a3;
+  --green-ink: #006c10; --blue-ink: #1757ac; --purple-ink: #5437b8; --amber-ink: #895902; --rose-ink: #a42528;
   --on-accent: #ffffff;
 }
 
-body { margin: 0 auto; padding: 24px 16px 48px; max-width: 52rem; background: var(--bg); color: var(--text);
-  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
-a { color: var(--blue-ink); }
-h1 { font-size: 26px; margin: 8px 0; } h2 { font-size: 18px; margin: 32px 0 8px; } h3 { font-size: 15px; margin: 16px 0 4px; }
-code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+body { margin: 0 auto; padding: 32px 20px 56px; max-width: 52rem; background: var(--bg); color: var(--text-2);
+  font: 15px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Ubuntu", Helvetica, Arial, sans-serif; }
+a { color: var(--blue-ink); text-underline-offset: 3px; }
+h1, h2, h3 { color: var(--text); font-family: "Source Serif 4", ui-serif, Georgia, "Times New Roman", serif; font-weight: 600;
+  letter-spacing: -0.01em; line-height: 1.25; }
+h1 { font-size: 26px; margin: 8px 0; } h2 { font-size: 21px; margin: 38px 0 10px; } h3 { font-size: 16px; margin: 18px 0 4px; }
+strong, dd { color: var(--text); }
+code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); background: var(--soft); border-radius: 6px;
+  padding: 1px 5px; }
+a code { color: inherit; }
 .meta, .crumbs, .sources { color: var(--text-2); font-size: 13px; }
-.summary { font-size: 17px; color: var(--text-2); }
-.note { border-left: 3px solid var(--amber); padding: 4px 12px; background: var(--soft); }
+.crumbs a { color: inherit; text-decoration: none; }
+.summary { font-size: 17px; line-height: 1.5; color: var(--text-2); }
+.note { padding: 12px 16px; background: var(--soft); border-radius: 12px; color: var(--text); }
 .label { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .label.verified { color: var(--green-ink); } .label.repo { color: var(--blue-ink); }
 .label.unconfirmed { color: var(--amber-ink); } .label.disputed { color: var(--rose-ink); }
 .sources { display: block; }
 li.statement .sources { display: inline; }
+nav ul { list-style: none; padding: 0; }
+nav li { padding: 2px 0; } nav a { color: var(--text-2); text-decoration: none; }
+nav h2 { font: 500 14px/1.4 "Inter", system-ui, sans-serif; letter-spacing: 0; margin: 24px 0 6px; }
 figure { margin: 16px 0; }
-.drawing { overflow: auto; background: var(--soft); border-radius: 8px; padding: 12px; }
+.drawing { overflow: auto; background: var(--soft); border-radius: 12px; padding: 12px; }
 .drawing svg { display: block; max-width: none; margin: 0 auto; }
-figure img { max-width: 100%; }
+figure img { max-width: 100%; border-radius: 8px; }
 figcaption, details { font-size: 13px; color: var(--text-2); margin-top: 6px; }
-table { border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-th, td { text-align: left; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); }
+table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  font-size: 14px; margin-top: 10px; }
+th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+th { background: var(--soft); color: var(--text); font-weight: 600; }
+tbody tr:last-child td { border-bottom: 0; }
 dt { color: var(--text-2); font-size: 13px; } dd { margin: 0 0 8px; }
 
 /* Diagrams (service/diagrams.py) and the activity chart */

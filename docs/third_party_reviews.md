@@ -56,3 +56,18 @@ Google offers a hosted Chat MCP server ([guide](https://developers.google.com/wo
 - **Availability:** Google Workspace Developer Preview Program; an admin must enable the Chat API and the Chat MCP API, and the OAuth client must be marked for an AI-powered agent.
 
 **Decision:** keep the layer's reader, which can't write by construction and enforces the allowlist. Revisit when Google's server leaves preview, especially if it can be used with read-only scopes only.
+
+## The frontend's fonts (3 December 2026)
+
+The frontend's look uses two fonts, built into `frontend/dist` so the browser fetches nothing from the network: [Inter](https://github.com/rsms/inter) for text and [Source Serif 4](https://github.com/adobe-fonts/source-serif) for headings. They're font files, not code: nothing in them runs, and the service's CSP only lets the page load fonts from the service itself.
+
+- **Licence:** both are under the SIL Open Font License 1.1, which allows bundling them with the app.
+- **Where they come from:** the npm packages `@fontsource-variable/inter` 5.3.0 and `@fontsource-variable/source-serif-4` 5.3.1, build-time dependencies only, pinned to those exact versions with their integrity hashes in `frontend/package-lock.json`. No script of theirs is imported; `styles.css` points at one file from each, the Latin subset of the variable font, which covers Portuguese.
+- **What's in `dist/`:** the two files, copied unchanged by the build (the name gains a content hash). Check them with `sha256sum frontend/dist/assets/*.woff2`:
+
+```
+3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62  inter-latin-wght-normal.woff2
+382475f38242c52d42a3e5ff8dc69b5d73f10d0d21e4550b5fe232984688779a  source-serif-4-latin-wght-normal.woff2
+```
+
+- **Without them** the app still works: the stylesheet falls back to the system's sans and serif fonts.

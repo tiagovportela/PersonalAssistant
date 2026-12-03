@@ -70,10 +70,11 @@ def sources_md(cites):
 
 
 def figure_md(b, files):
-    """A diagram or an image: the picture, then what it is, its label and sources."""
+    """A diagram or an image: the picture, then what it is, its label and sources. With no files at all (None,
+    the frontend's copy of a page), there's no picture to point at: a diagram is its text, an image its caption."""
     if b["kind"] == "diagram":
         d = b["diagram"]
-        drawn = files.get(b["id"], {})
+        drawn = (files or {}).get(b["id"], {})
         picture = drawn.get("png") or drawn.get("svg")
         lines = [f"**Diagram ({d['type']}): {md(d['title'])}.**" + (f" {md(d['caption'])}" if d.get("caption") else "")
                  + f" [{b['label']}] {sources_md(b['cites'])}"]
@@ -84,8 +85,10 @@ def figure_md(b, files):
         lines.append("As text:")
         lines += [f"- {md(line)}" for line in diagrams.as_text(d)]
         return "\n".join(lines)
-    name = files.get(b["id"], {}).get("image")
     caption = b.get("caption") or b["image"]["path"]
+    if files is None:
+        return f"**Image:** {md(caption)} (`{b['image']['path']}`) [{b['label']}] {sources_md(b['cites'])}"
+    name = files.get(b["id"], {}).get("image")
     picture = f"![{md(caption)}](../images/{name})" if name else f"({md(b['image']['path'])} couldn't be copied.)"
     return f"{picture}\n**Image:** {md(caption)} [{b['label']}] {sources_md(b['cites'])}"
 

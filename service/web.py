@@ -159,6 +159,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api(method, url)
             if method != "GET":
                 return self.send_json(405, {"error": "Not allowed."})
+            page = re.fullmatch(r"/wiki/([a-z0-9-]+)\.md", url.path)
+            if page:
+                return self.wiki_markdown(page[1])
             return self.static(url.path)
         except Exception:
             log.exception("frontend request %s %s failed", method, self.path)
@@ -205,6 +208,16 @@ class Handler(BaseHTTPRequestHandler):
                 except (admin.Invalid, rules.Invalid) as e:
                     return self.send_json(400, {"error": str(e)})
         return self.send_json(404, {"error": "No such page."})
+
+    def wiki_markdown(self, page_id):
+        """A wiki page as Markdown, for the frontend's Copy page and Open Markdown. Sent as plain text, so every
+        browser shows it instead of offering a download."""
+        try:
+            with closing(store.connect(self.app.store_path)) as db:
+                text = wiki_admin.markdown(db, page_id)
+        except admin.Invalid as e:
+            return self.send(404, f"{e}\n", "text/plain; charset=utf-8")
+        self.send(200, text, "text/plain; charset=utf-8")
 
     def static(self, path):
         root = self.app.static_dir.resolve()

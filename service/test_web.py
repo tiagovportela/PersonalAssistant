@@ -256,6 +256,15 @@ def main():
         check("a page comes with its view as Claude sees it, ready to show, my notes in it",
               status == 200 and shown["view"]["page"] == page and isinstance(shown["view"].get("content", []), list)
               and shown["view"]["my_notes"]["text"] == "Ask Ana before changing the cache.")
+        status, text, response = request("GET", f"/wiki/{page}.md")
+        check("a page is served as Markdown, as plain text any browser shows, with my notes and the security headers",
+              status == 200 and response.getheader("Content-Type") == "text/plain; charset=utf-8"
+              and text.decode().startswith("# ") and "Ask Ana before changing the cache." in text.decode()
+              and response.getheader("X-Content-Type-Options") == "nosniff")
+        check("only for me, and only for a page there is",
+              request("GET", f"/wiki/{page}.md", signed_in=False)[0] == 401
+              and request("GET", "/wiki/no-such-page.md")[0] == 404
+              and request("GET", "/wiki/../secret.md")[1] != b"outside")
         status, wiki, _ = request("GET", "/api/wiki")
         check("the wiki's overview has the map's pages and links, and what the text rests on",
               status == 200 and page in {n["id"] for n in wiki["graph"]["nodes"]} and isinstance(wiki["graph"]["edges"], list)

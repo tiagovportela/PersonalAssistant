@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./components/Icon.jsx";
+import { WikiSearch } from "./components/WikiSearch.jsx";
 import { Audit } from "./views/Audit.jsx";
 import { Claims } from "./views/Claims.jsx";
 import { Confidential } from "./views/Confidential.jsx";
@@ -12,24 +13,24 @@ import { Rules } from "./views/Rules.jsx";
 import { Sources } from "./views/Sources.jsx";
 import { Wiki } from "./views/Wiki.jsx";
 
-// [id, name, icon, view]; the groups are only for the sidebar.
+// [id, name, view]; the groups are the top bar's tabs and the sidebar's headings.
 const GROUPS = [
   ["Work", [
-    ["overview", "Overview", "overview", Overview],
-    ["wiki", "Wiki", "book", Wiki],
-    ["claims", "Claims", "check", Claims],
-    ["rules", "Rules", "note", Rules],
-    ["projects", "Projects", "folder", Projects],
-    ["activity", "Activity", "pulse", Events],
+    ["overview", "Overview", Overview],
+    ["wiki", "Wiki", Wiki],
+    ["claims", "Claims", Claims],
+    ["rules", "Rules", Rules],
+    ["projects", "Projects", Projects],
+    ["activity", "Activity", Events],
   ]],
   ["Sources", [
-    ["sources", "Sources", "database", Sources],
-    ["online", "Online sources", "globe", Online],
+    ["sources", "Sources", Sources],
+    ["online", "Online sources", Online],
   ]],
   ["Privacy", [
-    ["confidential", "Confidential", "lock", Confidential],
-    ["retention", "Retention", "clock", Retention],
-    ["audit", "Audit trail", "list", Audit],
+    ["confidential", "Confidential", Confidential],
+    ["retention", "Retention", Retention],
+    ["audit", "Audit trail", Audit],
   ]],
 ];
 const SECTIONS = GROUPS.flatMap(([, items]) => items);
@@ -49,29 +50,39 @@ export function App() {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   const go = (id) => { window.location.hash = id; };
-  const [, , , View] = SECTIONS.find(([id]) => id === where.section);
+  const [, , View] = SECTIONS.find(([id]) => id === where.section);
+  const inGroup = (items) => items.some(([id]) => id === where.section);
 
   return (
     <div className="shell">
-      <aside className="rail" aria-label="Sections">
-        <p className="wordmark"><span className="brand-mark" aria-hidden="true" />Work layer</p>
-        <nav>
+      <header className="topbar">
+        <a className="wordmark" href="#overview"><span className="brand-mark" aria-hidden="true" />Work layer</a>
+        <nav className="tabs" aria-label="Areas">
           {GROUPS.map(([group, items]) => (
-            <div className="nav-group" key={group}>
-              <p className="nav-title">{group}</p>
-              <ul>
-                {items.map(([id, name, icon]) => (
-                  <li key={id}>
-                    <a href={`#${id}`} aria-current={id === where.section ? "page" : undefined}>
-                      <Icon name={icon} />{name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <a key={group} href={`#${items[0][0]}`} aria-current={inGroup(items) ? "true" : undefined}>{group}</a>
           ))}
         </nav>
-        <p className="rail-foot">Open only on this laptop, at 127.0.0.1. Run <code>pwi open</code> to sign in again.</p>
+        <p className="topbar-note"><Icon name="lock" />Only on this laptop</p>
+      </header>
+      <aside className="rail" aria-label="Sections">
+        <div className="rail-search"><WikiSearch /></div>
+        <div className="rail-scroll">
+          <nav>
+            {GROUPS.map(([group, items]) => (
+              <div className={`nav-group${inGroup(items) ? " current" : ""}`} key={group}>
+                <p className="nav-title">{group}</p>
+                <ul>
+                  {items.map(([id, name]) => (
+                    <li key={id}>
+                      <a href={`#${id}`} aria-current={id === where.section ? "page" : undefined}>{name}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+          <p className="rail-foot">Open only on this laptop, at 127.0.0.1. Run <code>pwi open</code> to sign in again.</p>
+        </div>
       </aside>
       <main id="main">
         <View go={go} route={where.route} />
