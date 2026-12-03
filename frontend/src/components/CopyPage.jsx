@@ -60,11 +60,11 @@ export function CopyPage({ page }) {
         <Icon name="down" />
       </button>
       {open && (
-        <div className="popover menu" id="copy-page-menu" role="menu" aria-label="Copy page" ref={menu} onKeyDown={keys}>
-          <button type="button" className="menu-item" role="menuitem" tabIndex={-1} onClick={copy}>
+        <div className="popover copy-menu" id="copy-page-menu" role="menu" aria-label="Copy page" ref={menu} onKeyDown={keys}>
+          <button type="button" className="copy-menu-item" role="menuitem" tabIndex={-1} onClick={copy}>
             <Icon name="copy" />Copy page as Markdown
           </button>
-          <a className="menu-item" role="menuitem" tabIndex={-1} href={href} target="_blank" rel="noopener noreferrer"
+          <a className="copy-menu-item" role="menuitem" tabIndex={-1} href={href} target="_blank" rel="noopener noreferrer"
             onClick={() => setOpen(false)}>
             <Icon name="open" />Open Markdown
           </a>
