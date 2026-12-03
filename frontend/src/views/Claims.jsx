@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { STATUS_NAMES, api, whenUtc } from "../api.js";
 import { DeleteDialog } from "../components/DeleteDialog.jsx";
 import { RuleOffer } from "./Rules.jsx";
-import { ClaimStatus, Loading, Page, Problem, Redacted, label, useAction, useLoad } from "../components/ui.jsx";
+import { ClaimStatus, Loading, Menu, Page, Problem, Redacted, label, useAction, useLoad } from "../components/ui.jsx";
 
 const TYPE_NAMES = { decision: "Decision", commitment: "Commitment", blocker: "Blocker", fact: "Fact", session_note: "Session note" };
 
@@ -194,24 +194,15 @@ export function Claims() {
                   <td>{c.project || ""}</td>
                   <td className="nowrap">{whenUtc(c.changed_at)}</td>
                   <td className="actions">
-                    <div className="action-list">
-                      {c.status !== "supported" && c.status !== "retracted" && (
-                        <button type="button" className="link" onClick={() => setStatusOf(c, "supported")}>Confirm</button>
-                      )}
-                      {c.status !== "retracted" && (
-                        <button type="button" className="link" onClick={() => setStatusOf(c, "retracted")}>Retract</button>
-                      )}
-                      <button type="button" className="link" aria-expanded={editing === c.claim_id}
-                        onClick={() => setEditing(editing === c.claim_id ? null : c.claim_id)}>
-                        Edit
-                      </button>
-                      {!c.labelled && (
-                        <button type="button" className="link" onClick={() => labelling.run(() => label("claim", c.claim_id))}>
-                          Mark confidential
-                        </button>
-                      )}
-                      <button type="button" className="link danger" onClick={() => setDeleting(c)}>Delete</button>
-                    </div>
+                    <Menu items={[
+                      c.status !== "supported" && c.status !== "retracted"
+                        && { label: "Confirm", onSelect: () => setStatusOf(c, "supported") },
+                      c.status !== "retracted" && { label: "Retract", onSelect: () => setStatusOf(c, "retracted") },
+                      { label: editing === c.claim_id ? "Close the editor" : "Edit",
+                        onSelect: () => setEditing(editing === c.claim_id ? null : c.claim_id) },
+                      !c.labelled && { label: "Mark confidential", onSelect: () => labelling.run(() => label("claim", c.claim_id)) },
+                      { label: "Delete", danger: true, onSelect: () => setDeleting(c) },
+                    ]} />
                   </td>
                 </tr>
                 {editing === c.claim_id && (
