@@ -556,3 +556,13 @@ mark { background: color-mix(in srgb, var(--c-amber) 30%, transparent); color: i
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* A row's actions behind one button */
+.menu { position: relative; display: inline-block; text-align: left; }
+.menu-button { min-height: 28px; padding: 0 10px; font-size: var(--fs-sm, 13px); }
+.menu-list { position: fixed; z-index: 20; min-width: 11rem; margin: 0; padding: 4px;
+  list-style: none; background: var(--surface-pop); border-radius: var(--r-control); box-shadow: var(--shadow-pop); }
+.menu-list button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none;
+  color: var(--text); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.menu-list button:hover, .menu-list button:focus-visible { background: var(--surface-2); }
+.menu-list button.danger { color: var(--danger-ink); }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, STATUS_NAMES } from "../api.js";
 
 // Loads one API path; `reload` fetches it again after a change.
@@ -78,4 +78,54 @@ export function useAction(done) {
 
 export async function label(type, id) {
   return api("labels", { method: "POST", body: { type, id: String(id) } });
+}
+
+// A row's actions behind one button. items: [{ label, onSelect, danger, expanded }]; falsy entries are left out.
+export function Menu({ label = "Actions", items }) {
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({});
+  const box = useRef(null);
+  // The table clips what overflows it, so the list is placed on the window, under the button, or above it near the bottom.
+  const toggle = () => {
+    const at = box.current.querySelector("button").getBoundingClientRect();
+    const below = window.innerHeight - at.bottom > 40 + 34 * items.filter(Boolean).length;
+    setPlace({ right: window.innerWidth - at.right, ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }) });
+    setOpen(!open);
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = () => setOpen(false);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", away);
+    const outside = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const escape = (e) => { if (e.key === "Escape") { setOpen(false); box.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", away);
+    };
+  }, [open]);
+  const shown = items.filter(Boolean);
+  return (
+    <div className="menu" ref={box}>
+      <button type="button" className="button menu-button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+        {label} <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <ul className="menu-list" role="menu" style={place}>
+          {shown.map((item) => (
+            <li key={item.label} role="none">
+              <button type="button" role="menuitem" className={item.danger ? "danger" : ""}
+                onClick={() => { setOpen(false); item.onSelect(); }}>
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
