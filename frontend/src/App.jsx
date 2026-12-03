@@ -14,24 +14,24 @@ import { Rules } from "./views/Rules.jsx";
 import { Sources } from "./views/Sources.jsx";
 import { Wiki } from "./views/Wiki.jsx";
 
-// [id, name, view]; the groups are the top bar's tabs and the sidebar's headings.
+// [id, name, icon, view]; the groups are only for the sidebar.
 const GROUPS = [
   ["Work", [
-    ["overview", "Overview", Overview],
-    ["wiki", "Wiki", Wiki],
-    ["claims", "Claims", Claims],
-    ["rules", "Rules", Rules],
-    ["projects", "Projects", Projects],
-    ["activity", "Activity", Events],
+    ["overview", "Overview", "overview", Overview],
+    ["wiki", "Wiki", "book", Wiki],
+    ["claims", "Claims", "check", Claims],
+    ["rules", "Rules", "note", Rules],
+    ["projects", "Projects", "folder", Projects],
+    ["activity", "Activity", "pulse", Events],
   ]],
   ["Sources", [
-    ["sources", "Sources", Sources],
-    ["online", "Online sources", Online],
+    ["sources", "Sources", "database", Sources],
+    ["online", "Online sources", "globe", Online],
   ]],
   ["Privacy", [
-    ["confidential", "Confidential", Confidential],
-    ["retention", "Retention", Retention],
-    ["audit", "Audit trail", Audit],
+    ["confidential", "Confidential", "lock", Confidential],
+    ["retention", "Retention", "clock", Retention],
+    ["audit", "Audit trail", "list", Audit],
   ]],
 ];
 const SECTIONS = GROUPS.flatMap(([, items]) => items);
@@ -51,41 +51,31 @@ export function App() {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   const go = (id) => { window.location.hash = id; };
-  const [, , View] = SECTIONS.find(([id]) => id === where.section);
-  const inGroup = (items) => items.some(([id]) => id === where.section);
-
+  const [, , , View] = SECTIONS.find(([id]) => id === where.section);
   return (
     <div className="shell">
-      <header className="topbar">
-        <a className="wordmark" href="#overview"><span className="brand-mark" aria-hidden="true" /><span className="wordmark-name">Work layer</span></a>
-        <nav className="tabs" aria-label="Areas">
+      <aside className="rail" aria-label="Sections">
+        <a className="wordmark" href="#overview"><span className="brand-mark" aria-hidden="true" />Work layer</a>
+        <WikiSearch />
+        <nav>
           {GROUPS.map(([group, items]) => (
-            <a key={group} href={`#${items[0][0]}`} aria-current={inGroup(items) ? "true" : undefined}>{group}</a>
+            <div className="nav-group" key={group}>
+              <p className="nav-title">{group}</p>
+              <ul>
+                {items.map(([id, name, icon]) => (
+                  <li key={id}>
+                    <a href={`#${id}`} aria-current={id === where.section ? "page" : undefined}>
+                      <Icon name={icon} />{name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </nav>
-        <div className="topbar-end">
-          <p className="topbar-note"><Icon name="lock" />Only on this laptop</p>
+        <div className="rail-foot">
+          <p>Open only on this laptop, at 127.0.0.1. Run <code>pwi open</code> to sign in again.</p>
           <ThemeToggle />
-        </div>
-      </header>
-      <aside className="rail" aria-label="Sections">
-        <div className="rail-search"><WikiSearch /></div>
-        <div className="rail-scroll">
-          <nav>
-            {GROUPS.map(([group, items]) => (
-              <div className={`nav-group${inGroup(items) ? " current" : ""}`} key={group}>
-                <p className="nav-title">{group}</p>
-                <ul>
-                  {items.map(([id, name]) => (
-                    <li key={id}>
-                      <a href={`#${id}`} aria-current={id === where.section ? "page" : undefined}>{name}</a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-          <p className="rail-foot">Open only on this laptop, at 127.0.0.1. Run <code>pwi open</code> to sign in again.</p>
         </div>
       </aside>
       <main id="main">
