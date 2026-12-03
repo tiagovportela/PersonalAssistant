@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -675,6 +676,7 @@ def main():
     os.environ["FAKE_CLAUDE_NEW_FLAGS"] = "1"
     run_contract.set_budget(db, "eod", turns=120, cost=7.5)
     os.environ["FAKE_CLAUDE_REPORT"] = ' RUN REPORT: {"claims_saved": 0, "session_notes_saved": 0, "notes_written": 1, "connectors_unavailable": [], "unfinished": ""}'
+    time.sleep(1.1)  # the store's times are to the second: what the checks above saved must not count as this run's
     matched = eod.run(db, "2026-11-18", force=True)
     argv = claude_calls()[-1]["argv"]
     check("with a Claude Code that has them, the run also gets my cost cap, and nobody to prompt",
