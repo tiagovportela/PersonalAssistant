@@ -189,6 +189,7 @@ import handlers  # noqa: E402
 import paths  # noqa: E402
 import definitions  # noqa: E402
 import review  # noqa: E402
+import review_risk  # noqa: E402
 import run_contract  # noqa: E402
 import store  # noqa: E402
 import writes  # noqa: E402
@@ -384,7 +385,8 @@ def main():
                 review.handle(db, app, click(first, user={**ME, "email": "other@acme.com"}), mine),
                 review.handle(db, app, click(first, space=GROUP), mine),
                 review.handle(db, app, click({**dict(first), "id": "rvi_forged"}), mine),
-                review.handle(db, app, click(first, message=item_of(db, extra[-1])["message"]), mine),
+                review.handle(db, app, click(first, message=db.execute(
+                    "SELECT message FROM review_items WHERE message <> ? LIMIT 1", (first["message"],)).fetchone()[0]), mine),
                 review.handle(db, app, click(first, function="delete"), mine),
                 review.handle(db, app, click(first), None)]
     check("clicks from someone else, a bot, another account, another space, a forged item, another card, an "
@@ -475,10 +477,12 @@ def main():
     many = [propose(db, f"Another fact {i}") for i in range(32)]
     before = len(FakeGoogle.state["posts"])
     posted = review.post_batch(db, app, TODAY)
-    check("at most 30 claims per review, those about the oldest day first; the rest wait",
-          posted["posted"] == 30 and "more will follow" in FakeGoogle.state["posts"][before]["text"]
-          and len(FakeGoogle.state["posts"]) - before == 7
-          and item_of(db, old)["position"] == 1 and item_of(db, extra[1])["position"] == 2)
+    check("a review asks a little more than I usually answer, never under 10 nor over 30; the rest wait",
+          review_risk.cap(db) == 10 and posted["posted"] == 10 and posted["questions"] == 10
+          and "more will follow" in FakeGoogle.state["posts"][before]["text"]
+          and len(FakeGoogle.state["posts"]) - before == 3)
+    check("the claim I disputed comes first: it has more to settle than the others",
+          item_of(db, old)["position"] == 1 and posted["together"] == 0)
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     review.post_batch(db, app, tomorrow)
     replaced = db.execute("SELECT status FROM review_batches WHERE day = ? ORDER BY posted_at", (TODAY,)).fetchall()
@@ -498,7 +502,7 @@ def main():
     review.refresh(db, app)
     open_batch = db.execute("SELECT id FROM review_batches WHERE status = 'open'").fetchone()[0]
     check("the cards of a failed post go out on the next pass",
-          len(FakeGoogle.state["posts"]) - before == 7
+          len(FakeGoogle.state["posts"]) - before == 3
           and db.execute("SELECT COUNT(*) FROM review_items WHERE batch_id = ? AND message IS NULL", (open_batch,)).fetchone()[0] == 0)
     lost = db.execute("SELECT * FROM review_items WHERE batch_id = ? ORDER BY position LIMIT 1", (open_batch,)).fetchone()
     db.execute("UPDATE review_items SET message = NULL WHERE message = ?", (lost["message"],))
@@ -813,6 +817,7 @@ def main():
 
     # confidential since posting: nothing more of it leaves the store
     day2 = "2030-02-04"
+    review_risk.cap = lambda db: review_risk.MOST  # what follows isn't about the day's cap: every waiting claim is asked
     secret, plain = propose(db, "Acquisition talks with Contoso", about_day=day2), propose(db, "Moved the standup", about_day=day2)
     review.post_batch(db, app, day2)
     secret_item = item_of(db, secret)

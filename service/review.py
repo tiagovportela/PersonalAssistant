@@ -12,6 +12,7 @@ is recorded as my change, like an edit in the frontend: confirm and correct make
 """
 
 import html
+import re
 import logging
 import secrets
 import threading
@@ -22,6 +23,7 @@ from datetime import date, datetime
 import admin
 import chat_app
 import google_signin as google
+import review_risk
 import rules
 import store
 import subjects
@@ -33,7 +35,7 @@ ORIGIN_WORDS = {"mine": "my own work", "others": "a colleague's commit", "web": 
 
 log = logging.getLogger("pwi")
 PER_CARD = 5  # claims per card message, as the chat review shows them 5 at a time
-MOST = 30  # claims per review; the rest follow once these are answered
+MOST = review_risk.MOST  # questions per review at most; the day's cap follows how many I really answer
 MAX_TRIES = 5  # attempts at an event that keeps failing, before it's dropped
 TYPE_NAMES = {"decision": "Decision", "commitment": "Commitment", "blocker": "Blocker", "fact": "Fact"}
 LABELS = {"proposed": "unconfirmed", "disputed": "disputed"}
@@ -45,6 +47,7 @@ ACTIONS = {  # button -> (answer, new status, reason recorded on the version)
     "retract": ("retracted", "retracted", "retracted in the Chat review"),
 }
 RULE_ACTIONS = ("rule_project", "rule_all", "rule_none")
+GROUP_ACTIONS = ("confirm_group", "open")
 ANSWERS = {"confirmed": "✅ Confirmed", "corrected": "✏️ Corrected", "disputed": "❓ Disputed",
            "retracted": "❌ Retracted", "changed": "↻ Changed since this card was posted; it's in the next review",
            "moved": "→ Moved to a newer review",
@@ -196,13 +199,49 @@ def rule_widgets(db, item, project):
             {"buttonList": {"buttons": buttons}}]
 
 
+def group_section(db, items):
+    """A project's low-risk claims, listed together: each can be opened for its own buttons, and one click confirms
+    the ones still listed. Only claims resting on my own work with nothing else to settle are listed this way."""
+    widgets = []
+    for item in items:
+        claim = shareable(db, item["claim_id"])
+        if claim is None:
+            continue
+        proof = evidence_text(db, item["claim_id"], item["version"])
+        widgets.append({"decoratedText": {
+            "topLabel": f"{item['position']} · {TYPE_NAMES.get(claim['type'], claim['type'])}", "text": esc(claim["text"]),
+            "bottomLabel": plain(proof)[:120] if proof else "", "wrapText": True,
+            "button": button("Open", "open", item["id"])}})
+    if not widgets:
+        return None
+    count = len(widgets)
+    widgets.append({"buttonList": {"buttons": [button(f"Confirm these {count}" if count > 1 else "Confirm", "confirm_group",
+                                                      items[0]["id"])]}})
+    return {"header": f"From your own work: {count} to confirm together", "widgets": widgets}
+
+
+def plain(markup):
+    return re.sub(r"<[^>]+>", "", markup or "")
+
+
 def card(db, batch, items):
     total = db.execute("SELECT COUNT(*) FROM review_items WHERE batch_id = ?", (batch["id"],)).fetchone()[0]
     first, last = items[0]["position"], items[-1]["position"]
+    together = [i for i in items if i["grouped"] and not i["answer"]]
+    sections = [section(db, item, batch["day"]) for item in items if not (item["grouped"] and not item["answer"])]
+    listed = group_section(db, together) if together else None
+    if listed:
+        sections.insert(0, listed)
+    project = None
+    if any(i["grouped"] for i in items):
+        row = db.execute("SELECT p.name FROM current_claims c JOIN projects p ON p.id = c.project_id WHERE c.id = ?",
+                         (items[0]["claim_id"],)).fetchone()
+        project = row["name"] if row else "No project"
+    title = f"Claims {first}–{last} of {total}" if first != last else f"Claim {first} of {total}"
     return {"cardsV2": [{"cardId": f"claims-{first}", "card": {
-        "header": {"title": f"Claims {first}–{last} of {total}" if first != last else f"Claim {first} of {total}",
+        "header": {"title": f"{project}: {title[0].lower()}{title[1:]}" if project else title,
                    "subtitle": f"End-of-day review, {day_label(batch['day'])}"},
-        "sections": [section(db, item, batch["day"]) for item in items]}}]}
+        "sections": sections}}]}
 
 
 def message_id(batch_id, position):
@@ -239,7 +278,9 @@ def post_batch(db, app, day, continuation=False, keep=None):
         if not continuation:
             post_text(app, space, f"*End-of-day review, {day_label(day)}*: nothing to confirm today.")
         return {"posted": 0, "waiting": 0}
-    chosen = waiting[:MOST]
+    # The riskiest claims one by one, then each project's low-risk ones together, up to today's number of questions.
+    questions = review_risk.plan(db, waiting)[:review_risk.cap(db)]
+    chosen = [c for q in questions for c in q["claims"]]
     batch_id = "rvb_" + secrets.token_hex(6)
 
     def create():
@@ -252,13 +293,25 @@ def post_batch(db, app, day, continuation=False, keep=None):
             db.execute("UPDATE review_batches SET status = 'replaced' WHERE id = ?", (old_id,))
         db.execute("INSERT INTO review_batches (id, day, space, posted_at, status) VALUES (?, ?, ?, ?, 'open')",
                    (batch_id, day, space, store.now()))
-        for position, c in enumerate(chosen, 1):
-            db.execute("INSERT INTO review_items (id, batch_id, position, claim_id, version) VALUES (?, ?, ?, ?, ?)",
-                       ("rvi_" + secrets.token_hex(6), batch_id, position, c["claim_id"], c["version"]))
+        position, card_number, on_card = 0, 0, 0
+        for q in questions:
+            # A group has a card to itself; single claims share a card, PER_CARD at most.
+            if q["grouped"] or on_card >= PER_CARD:
+                card_number, on_card = card_number + 1, 0
+            for c in q["claims"]:
+                position += 1
+                db.execute("INSERT INTO review_items (id, batch_id, position, claim_id, version, card, grouped)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?)", ("rvi_" + secrets.token_hex(6), batch_id, position, c["claim_id"],
+                                                             c["version"], card_number, int(q["grouped"])))
+            if q["grouped"]:
+                card_number, on_card = card_number + 1, 0
+            else:
+                on_card += 1
 
     writes.transaction(db, create)
     refresh(db, app)
-    return {"posted": len(chosen), "waiting": len(waiting), "batch": batch_id}
+    return {"posted": len(chosen), "waiting": len(waiting), "batch": batch_id, "questions": len(questions),
+            "together": sum(len(q["claims"]) for q in questions if q["grouped"])}
 
 
 def header(db, batch):
@@ -266,6 +319,7 @@ def header(db, batch):
     items = db.execute("SELECT i.*, c.about_day FROM review_items i LEFT JOIN current_claims c ON c.id = i.claim_id"
                        " WHERE i.batch_id = ?", (batch["id"],)).fetchall()
     earlier = sum(1 for i in items if (i["about_day"] or batch["day"]) < batch["day"])
+    together = sum(1 for i in items if i["grouped"])
     continued = db.execute("SELECT 1 FROM review_batches WHERE day = ? AND posted_at < ? AND id <> ?",
                            (batch["day"], batch["posted_at"], batch["id"])).fetchone()
     shown = {r[0] for r in db.execute("SELECT i.claim_id FROM review_items i JOIN review_batches b ON b.id = i.batch_id"
@@ -274,7 +328,9 @@ def header(db, batch):
     folder = store.setting(db, "eod.folder", "Work") if store.setting(db, "eod.vault") else None
     return (f"*End-of-day review, {day_label(batch['day'])}*{' (continued)' if continued else ''}: "
             f"{len(items)} claim{'s' if len(items) != 1 else ''} to confirm"
-            + (f", {earlier} from earlier days" if earlier else "") + ". Answer each with its buttons."
+            + (f", {earlier} from earlier days" if earlier else "")
+            + (f". {together} from your own work are listed by project, to confirm together or open one by one; the rest "
+               "come first, each with its buttons." if together else ". Answer each with its buttons.")
             + (f" {later} more will follow once these are answered." if later else "")
             + expiry_line(db)
             + (f"\nNotes: {folder}/Daily/{batch['day']}" if folder else ""))
@@ -322,7 +378,7 @@ def refresh(db, app):
                               " ORDER BY position", (batch["id"],)).fetchall()
         groups = {}
         for item in unposted:
-            groups.setdefault((item["position"] - 1) // PER_CARD, []).append(item)
+            groups.setdefault(item["card"] if item["card"] is not None else (item["position"] - 1) // PER_CARD, []).append(item)
         for _, items in sorted(groups.items()):
             name = post_once(db, app, batch, card(db, batch, items), message_id(batch["id"], items[0]["position"]))
             db.executemany("UPDATE review_items SET message = ? WHERE id = ?", [(name, i["id"]) for i in items])
@@ -402,6 +458,20 @@ def apply(db, item, action, text=None):
         return answer
 
     return writes.transaction(db, work)
+
+
+def group_click(db, item, function):
+    """A click on a project's group: open one claim, which gives it its own buttons, or confirm the ones still
+    listed on that card. Each is confirmed as my own answer, exactly as its own Confirm would."""
+    if function == "open":
+        db.execute("UPDATE review_items SET grouped = 0 WHERE id = ? AND answer IS NULL", (item["id"],))
+        if item["message"]:
+            db.execute("UPDATE review_messages SET stale = 1 WHERE name = ?", (item["message"],))
+        return f"claim {item['claim_id']}: opened"
+    listed = db.execute("SELECT * FROM review_items WHERE batch_id = ? AND card IS ? AND grouped = 1 AND answer IS NULL"
+                        " ORDER BY position", (item["batch_id"], item["card"])).fetchall()
+    answers = [apply(db, one, "confirm") for one in listed]
+    return f"{answers.count('confirmed')} of {len(listed)} claims confirmed together"
 
 
 def keep_rule(db, item, function, text):
@@ -511,10 +581,15 @@ def handle(db, app, event, mine, on_answered=None):
         return f"{kind}: ignored"
     function, params = invoked(event)
     item = db.execute("SELECT * FROM review_items WHERE id = ?", (params.get("item") or "",)).fetchone()
-    if function not in (*ACTIONS, *RULE_ACTIONS) or item is None:
+    if function not in (*ACTIONS, *RULE_ACTIONS, *GROUP_ACTIONS) or item is None:
         return "click on something the layer didn't post: dropped"
     if not same_message(item["message"], event.get("message") or {}):
         return "click from another card than the item's own: dropped"
+    if function in GROUP_ACTIONS:
+        done = group_click(db, item, function)
+        refresh(db, app)
+        finished(db, app, item["batch_id"], on_answered)
+        return done
     if function in RULE_ACTIONS:
         done, problem = keep_rule(db, item, function, form_value(event, f"rule_{item['id']}"))
         if problem:
