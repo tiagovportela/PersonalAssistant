@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./components/Icon.jsx";
+import { ThemeToggle } from "./components/ThemeToggle.jsx";
 import { WikiSearch } from "./components/WikiSearch.jsx";
 import { Audit } from "./views/Audit.jsx";
 import { Claims } from "./views/Claims.jsx";
@@ -56,13 +57,16 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <a className="wordmark" href="#overview"><span className="brand-mark" aria-hidden="true" />Work layer</a>
+        <a className="wordmark" href="#overview"><span className="brand-mark" aria-hidden="true" /><span className="wordmark-name">Work layer</span></a>
         <nav className="tabs" aria-label="Areas">
           {GROUPS.map(([group, items]) => (
             <a key={group} href={`#${items[0][0]}`} aria-current={inGroup(items) ? "true" : undefined}>{group}</a>
           ))}
         </nav>
-        <p className="topbar-note"><Icon name="lock" />Only on this laptop</p>
+        <div className="topbar-end">
+          <p className="topbar-note"><Icon name="lock" />Only on this laptop</p>
+          <ThemeToggle />
+        </div>
       </header>
       <aside className="rail" aria-label="Sections">
         <div className="rail-search"><WikiSearch /></div>

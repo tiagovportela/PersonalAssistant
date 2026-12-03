@@ -59,20 +59,20 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --c-canvas: #191919; --c-pop: #303030; --c-fill: #252525; --c-hover: #2d2d2d; --c-selected: #3b3b3b;
-    --c-border: rgba(255, 255, 255, 0.08); --c-border-strong: rgba(255, 255, 255, 0.18);
-    --c-text: #efefef; --c-text-2: #9c9c9c; --c-text-3: #6b6b6b;
-    --c-green-ink: #53c556; --c-blue-ink: #6aabf1; --c-purple-ink: #a89af0; --c-amber-ink: #e49c06; --c-rose-ink: #f49090;
-    --c-redact: #000000;
-    --warn-tint: color-mix(in srgb, var(--c-amber) 9%, var(--c-canvas));
-    --added-tint: color-mix(in srgb, var(--c-green) 14%, var(--c-canvas));
-    --removed-tint: color-mix(in srgb, var(--c-rose) 20%, var(--c-canvas));
-    --primary: #efefef; --on-primary: #191919;
-    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3);
-    color-scheme: dark;
-  }
+/* The dark theme: the system's, unless the top bar's toggle chose otherwise. public/theme.js sets data-theme
+   before the first paint and ThemeToggle.jsx keeps it. */
+:root[data-theme="dark"] {
+  --c-canvas: #191919; --c-pop: #303030; --c-fill: #252525; --c-hover: #2d2d2d; --c-selected: #3b3b3b;
+  --c-border: rgba(255, 255, 255, 0.08); --c-border-strong: rgba(255, 255, 255, 0.18);
+  --c-text: #efefef; --c-text-2: #9c9c9c; --c-text-3: #6b6b6b;
+  --c-green-ink: #53c556; --c-blue-ink: #6aabf1; --c-purple-ink: #a89af0; --c-amber-ink: #e49c06; --c-rose-ink: #f49090;
+  --c-redact: #000000;
+  --warn-tint: color-mix(in srgb, var(--c-amber) 9%, var(--c-canvas));
+  --added-tint: color-mix(in srgb, var(--c-green) 14%, var(--c-canvas));
+  --removed-tint: color-mix(in srgb, var(--c-rose) 20%, var(--c-canvas));
+  --primary: #efefef; --on-primary: #191919;
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
 }
 
 /* Base ------------------------------------------------------------------------------------------ */
@@ -113,8 +113,12 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .tabs a { padding: 0 var(--s-3); border-radius: var(--r-pill); white-space: nowrap; }
 .tabs a:hover, .rail a:hover { background: var(--surface-2); color: var(--text); }
 .tabs a[aria-current="true"], .rail a[aria-current="page"] { background: var(--selected); color: var(--text); }
-.topbar-note { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 0 auto; color: var(--text-2); font-size: var(--fs-sm);
+.topbar-end { display: flex; align-items: center; gap: var(--s-3); flex: none; margin-left: auto; }
+.topbar-note { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-sm);
   white-space: nowrap; }
+.icon-button { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-control);
+  background: none; color: var(--text-2); cursor: pointer; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.icon-button:hover { background: var(--surface-2); color: var(--text); }
 .rail { position: sticky; top: var(--bar); z-index: 30; height: calc(100vh - var(--bar)); display: flex; flex-direction: column;
   border-right: 1px solid var(--border); }
 .rail-search { flex: none; padding: var(--s-3) var(--s-3) var(--s-2); border-bottom: 1px solid var(--border); }
@@ -518,6 +522,7 @@ mark { background: color-mix(in srgb, var(--c-amber) 30%, transparent); color: i
   .topbar { gap: var(--s-2); padding: 0 var(--s-3); }
   .wordmark { width: auto; }
   .tabs { margin-left: auto; gap: 2px; }
+  .topbar-end { margin-left: 0; }
   .tabs a { padding: 0 10px; }
   .topbar-note { display: none; }
   .rail { height: auto; border-right: 0; border-bottom: 1px solid var(--border); background: var(--bg); }
@@ -543,6 +548,10 @@ mark { background: color-mix(in srgb, var(--c-amber) 30%, transparent); color: i
   .table td, .table tbody th { display: block; border: 0; padding: var(--s-1) var(--s-3); width: auto; }
   .table .actions, .table .number { text-align: left; }
   .action-list { justify-content: flex-start; max-width: none; margin-left: 0; }
+}
+@media (max-width: 400px) {
+  /* The narrowest phones: the mark alone stands for the name, so the tabs and the theme button fit. */
+  .wordmark-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
