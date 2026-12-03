@@ -216,6 +216,8 @@ ALTER TABLE claim_versions DROP COLUMN type;
 ALTER TABLE claim_versions DROP COLUMN counterparty;
 ALTER TABLE evidence DROP COLUMN said_by;
 ALTER TABLE evidence DROP COLUMN quote;
+ALTER TABLE review_items DROP COLUMN grouped;
+ALTER TABLE review_items DROP COLUMN card;
 ALTER TABLE review_items DROP COLUMN rule_offer;
 DROP TABLE review_items; DROP TABLE review_messages; DROP TABLE review_batches; DROP TABLE eod_runs;
 DROP VIEW wiki_current; DROP TABLE wiki_links; DROP TABLE wiki_citations; DROP TABLE wiki_statements;

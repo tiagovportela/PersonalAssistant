@@ -12,7 +12,7 @@
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE schema_version (version INTEGER NOT NULL) STRICT;
-INSERT INTO schema_version VALUES (17);
+INSERT INTO schema_version VALUES (18);
 
 -- Sources: each allowlisted repository, folder or profile ------------------
 
@@ -380,6 +380,8 @@ CREATE TABLE review_items (
     answered_at TEXT,
     noted       INTEGER NOT NULL DEFAULT 0 CHECK (noted IN (0, 1)),  -- the day's notes were rewritten with this answer
     rule_offer  TEXT CHECK (rule_offer IN ('open', 'kept', 'declined')),  -- after a correction or retraction: keep the reason as a rule?
+    card        INTEGER,                        -- which card of the review it's on; NULL in older reviews: five to a card (schema 18)
+    grouped     INTEGER NOT NULL DEFAULT 0 CHECK (grouped IN (0, 1)),  -- listed with its project's other low-risk claims, confirmed together
     UNIQUE (batch_id, position)
 ) STRICT;
 CREATE INDEX review_items_by_claim ON review_items (claim_id);

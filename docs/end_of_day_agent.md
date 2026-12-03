@@ -54,7 +54,7 @@ The finish run gets only `get_day` and `Edit` inside that day's folder.
 
 The layer's Chat app is a service account in my Google Cloud project, with the `chat.bot` and `pubsub` scopes only. It's a separate identity from my read-only sign-in, which stays read-only. Google Chat publishes the app's events to a Pub/Sub topic, and the service pulls them (a long request that ends as soon as I click), so nothing on the laptop listens on the network.
 
-The review lives in my direct message with the app. The layer records that DM when I open it, and refuses to work in a shared space. Each claim is a card with Confirm, Save correction (with a text box), Dispute and Retract; at most 30 claims per review, 5 per card, about the oldest day first, and the next ones follow once these are answered.
+The review lives in my direct message with the app. The layer records that DM when I open it, and refuses to work in a shared space. The claims with most to settle are asked one by one and first, 5 to a card, each with Confirm, Save correction (with a text box), Dispute and Retract: a claim about to expire, one that may replace another, a disputed one, one that may contradict another, a commitment, and anything not resting only on my own work. The rest, which rest only on my own commits and sessions, are listed together by project, up to 8 a card: one button confirms the ones still listed, and each has an Open button that gives it its own. A review asks a little more than I usually answer in a day, between 10 and 30 questions, a group counting as one; the next ones follow once these are answered.
 
 A click changes a claim only if:
 1. Google Chat says it came from me: `users/<id>` of the Google account my read-only sign-in belongs to, a person, with my email;
