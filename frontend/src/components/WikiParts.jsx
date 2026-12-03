@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./Icon.jsx";
 
+export const pageHref = (id, section) => `#wiki/${encodeURIComponent(id)}${section ? `/${encodeURIComponent(section)}` : ""}`;
 export const LABELS = ["verified", "repo", "unconfirmed", "disputed"];
 export const LABEL_HELP = {
   verified: "Confirmed by you, or your own notes",

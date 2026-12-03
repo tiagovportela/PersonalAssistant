@@ -21,6 +21,11 @@ const PATHS = {
   back: <path d="M10 3.5 5.5 8l4.5 4.5" />,
   refresh: <><path d="M13 3v3h-3" /><path d="M13 6a5 5 0 1 0 .5 4" /></>,
   trash: <><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9" /></>,
+  copy: <><rect x="2.5" y="2.5" width="8" height="8" rx="2" /><path d="M5.5 13.5h6a2 2 0 0 0 2-2v-6" /></>,
+  down: <path d="m4 6 4 4 4-4" />,
+  right: <path d="m6 4 4 4-4 4" />,
+  open: <><path d="M4.5 11.5 11.5 4.5" /><path d="M6 4.5h5.5V10" /></>,
+  done: <path d="m3.5 8.5 3 3 6-7" />,
 };
 
 export function Icon({ name, label }) {

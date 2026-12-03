@@ -28,6 +28,7 @@ import handlers  # noqa: E402
 import paths  # noqa: E402
 import sources  # noqa: E402
 import store  # noqa: E402
+import wiki_admin  # noqa: E402
 import wiki_site  # noqa: E402
 
 D1 = (date.today() - timedelta(days=3)).isoformat()
@@ -214,6 +215,12 @@ def main():
     check("the Markdown shows the diagram as an image and as text, and the HTML links its files",
           f"(../diagrams/{picture})" in md and "As text:" in md and "→" in md
           and 'href="../diagrams/atlas.arch.svg">SVG</a>' in atlas and f"![The map, from the docs](../{images[0]})" in md)
+    copy = wiki_admin.markdown(db, "atlas")
+    check("the frontend's copy of a page is the same Markdown with no picture files: a diagram as text, an image as"
+          " its caption",
+          copy.startswith("# atlas\n\n> Offline maps.") and "- Tiles live in `sqlite` on the device. [verified]" in copy
+          and "[Beta](beta.md)" in copy and "As text:" in copy and "![" not in copy and "../" not in copy
+          and "**Image:** The map, from the docs (`map.png`) [repo]" in copy and not bare_markup(copy))
     rows = [json.loads(line) for line in files["statements.jsonl"].splitlines()]
     check("statements.jsonl has one line per statement, diagram and image, with page, section, label and sources",
           {(r["page"], r["kind"]) for r in rows} == {("atlas", "statement"), ("atlas", "diagram"), ("atlas", "image")}
@@ -238,6 +245,13 @@ def main():
     files = site_text(site)
     check("after the rebuild, the statement citing the now-confidential claim is gone from every file",
           "Secret detail hidden later" not in "\n".join(files.values()) and "alert(1)" not in "\n".join(files.values()))
+    db.execute("INSERT INTO labels VALUES ('project', 'atlas', 'confidential', 'me', ?)", (NOW,))
+    mine = wiki_admin.markdown(db, "atlas")
+    check("a confidential project's page, which Claude never sees, copies as its stored text, and says so",
+          wiki_admin.view(db, "atlas") is None and mine.startswith("# atlas\n\n> Offline maps.")
+          and "Confidential: Claude never sees this page." in mine and "- Tiles live in `sqlite` on the device." in mine
+          and "- Secret detail hidden later." in mine and "architecture diagram" in mine and not bare_markup(mine))
+    db.execute("DELETE FROM labels WHERE item_type = 'project' AND item_id = 'atlas'")
     cli = subprocess.run([sys.executable, "-I", str(HERE / "cli.py"), "wiki", "build"], capture_output=True, text=True,
                          timeout=120)
     check("pwi wiki build builds it and says where", cli.returncode == 0 and f"in {site}" in cli.stdout)

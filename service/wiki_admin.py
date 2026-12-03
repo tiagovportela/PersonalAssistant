@@ -17,6 +17,7 @@ import repos
 import store
 import wiki
 import wiki_site
+import wiki_site_text
 from admin import Invalid, audit, transaction
 from wiki_render import activity_svg, diagram_svg, inline, repo_map_svgs
 
@@ -106,14 +107,21 @@ def page(db, page_id):
             "view": view(db, p["id"])}
 
 
-def view(db, page_id):
-    """The page as Claude sees it, ready to show: statements as HTML, diagrams and charts as SVG, images inline.
-    None for a page Claude may not see (a confidential project's), whose stored text the page shows instead."""
+def seen(db, page_id):
+    """The whole page as Claude sees it, every section in full. None for a page Claude may not see."""
     if wiki.page_row(db, page_id) is None:
         return None
     outline = wiki.get_wiki_page(db, {"page": page_id})
     ids = [s["id"] for s in outline.get("sections", [])]
-    page = wiki.get_wiki_page(db, {"page": page_id, "sections": ids}) if ids else outline
+    return wiki.get_wiki_page(db, {"page": page_id, "sections": ids}) if ids else outline
+
+
+def view(db, page_id):
+    """The page as Claude sees it, ready to show: statements as HTML, diagrams and charts as SVG, images inline.
+    None for a page Claude may not see (a confidential project's), whose stored text the page shows instead."""
+    page = seen(db, page_id)
+    if page is None:
+        return None
     known = {p["id"] for p in wiki.visible_pages(db)}
     github = wiki_site.github_links(db)
     for s in page.get("content", []):
@@ -133,6 +141,40 @@ def view(db, page_id):
         if s["id"] == "activity" and s.get("items"):
             s["svg"] = activity_svg(s["items"])
     return page
+
+
+def markdown(db, page_id):
+    """The page as Markdown, for the frontend's Copy page: the same text as the site's pages/<id>.md, labels and
+    sources included, but with no picture files, so a diagram is its text version. A page Claude may not see
+    (a confidential project's) is its stored text, as the frontend shows it."""
+    p = page_or_project(db, page_id)
+    known = {v["id"] for v in wiki.visible_pages(db)}
+    page = seen(db, p["id"])
+    if page is not None:
+        return wiki_site_text.page_md(page, known, None)
+    v = wiki.current(db, p["id"]) if p["stored"] else None
+    parts = [f"# {wiki_site_text.md(p['title'])}"]
+    if v and v["summary"]:
+        parts.append(f"> {wiki_site_text.md(v['summary'])}")
+    parts.append(f"{wiki_site_text.KIND_ONE.get(p['kind'], '')} page · " + (f"version {v['version']}" if v else "not written yet")
+                 + f"  \nPage id `{p['id']}`. Confidential: Claude never sees this page.")
+    for s in wiki.stored_sections(db, p["id"], v["version"]) if v else []:
+        parts.append(f"## {wiki_site_text.md(s['heading'])}")
+        run = []
+        for st in s["statements"]:
+            bullet = st["kind"] not in ("diagram", "image") and st["style"] == "bullet"
+            if run and not bullet:
+                parts.append("\n".join(run))
+                run = []
+            if st["kind"] in ("diagram", "image"):
+                parts.append(wiki_site_text.md(block_text(st)))
+            elif bullet:
+                run.append("- " + wiki_site_text.statement_md(st["text"], known))
+            else:
+                parts.append(wiki_site_text.statement_md(st["text"], known))
+        if run:
+            parts.append("\n".join(run))
+    return "\n\n".join(parts) + "\n"
 
 
 def image_src(db, image):
