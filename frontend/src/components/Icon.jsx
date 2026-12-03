@@ -26,6 +26,8 @@ const PATHS = {
   right: <path d="m6 4 4 4-4 4" />,
   open: <><path d="M4.5 11.5 11.5 4.5" /><path d="M6 4.5h5.5V10" /></>,
   done: <path d="m3.5 8.5 3 3 6-7" />,
+  sun: <><circle cx="8" cy="8" r="2.75" /><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05" /></>,
+  moon: <path d="M13.25 9.4A5.5 5.5 0 0 1 6.6 2.75 5.5 5.5 0 1 0 13.25 9.4Z" />,
 };
 
 export function Icon({ name, label }) {
