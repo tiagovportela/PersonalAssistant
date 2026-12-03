@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, STATUS_NAMES } from "../api.js";
+import { Icon } from "./Icon.jsx";
 
 // Loads one API path; `reload` fetches it again after a change.
 export function useLoad(path) {
@@ -86,10 +87,12 @@ export function Menu({ label = "Actions", items }) {
   const [place, setPlace] = useState({});
   const box = useRef(null);
   // The table clips what overflows it, so the list is placed on the window, under the button, or above it near the bottom.
+  // Its right edge is the button's, unless the button is at the window's left (a phone), where its left edge is.
   const toggle = () => {
     const at = box.current.querySelector("button").getBoundingClientRect();
     const below = window.innerHeight - at.bottom > 40 + 34 * items.filter(Boolean).length;
-    setPlace({ right: window.innerWidth - at.right, ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }) });
+    setPlace({ ...(at.right > 240 ? { right: window.innerWidth - at.right } : { left: at.left }),
+      ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }) });
     setOpen(!open);
   };
   useEffect(() => {
@@ -112,7 +115,7 @@ export function Menu({ label = "Actions", items }) {
   return (
     <div className="menu" ref={box}>
       <button type="button" className="button menu-button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-        {label} <span aria-hidden="true">▾</span>
+        {label}<Icon name="down" />
       </button>
       {open && (
         <ul className="menu-list" role="menu" style={place}>

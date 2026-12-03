@@ -265,11 +265,11 @@ input[type="checkbox"], input[type="radio"] { min-height: 0; accent-color: var(-
 @keyframes pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .popover { position: absolute; z-index: 20; background: var(--surface-pop); border-radius: var(--r-pop);
   box-shadow: var(--shadow-pop); animation: pop var(--t-fast) var(--ease); }
-.menu { right: 0; top: calc(100% + 6px); min-width: 220px; margin: 0; padding: 6px; display: grid; gap: 2px; }
-.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0;
+.copy-menu { right: 0; top: calc(100% + 6px); min-width: 220px; margin: 0; padding: 6px; display: grid; gap: 2px; }
+.copy-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0;
   border-radius: var(--r-control); background: none; color: var(--text); font-size: var(--fs-md); text-align: left;
   text-decoration: none; white-space: nowrap; cursor: pointer; }
-.menu-item:hover, .menu-item:focus-visible { background: var(--selected); outline: none; }
+.copy-menu-item:hover, .copy-menu-item:focus-visible { background: var(--selected); outline: none; }
 
 /* The Wiki ------------------------------------------------------------------------------------------ */
 .panel { border: 1px solid var(--border); border-radius: var(--r-panel); padding: var(--s-5); min-width: 0; }
@@ -540,9 +540,12 @@ mark { background: color-mix(in srgb, var(--c-amber) 30%, transparent); color: i
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
 
-/* A row's actions behind one button */
-.menu { position: relative; display: inline-block; text-align: left; }
-.menu-button { min-height: 28px; padding: 0 10px; font-size: var(--fs-sm, 13px); }
+/* A row's actions behind one button. In a table the button is 28px in a cell with 5px above it, so its label sits
+   on the row's first line of text, level with the status and the date, and its right edge on the column's. */
+.menu { position: relative; display: inline-block; vertical-align: top; text-align: left; }
+.menu-button { height: 28px; padding: 0 6px 0 10px; gap: 2px; font-size: var(--fs-sm, 13px); }
+.menu-button .icon { color: var(--text-2); }
+.table td.actions { padding-top: 5px; padding-bottom: 3px; }
 .menu-list { position: fixed; z-index: 20; min-width: 11rem; margin: 0; padding: 4px;
   list-style: none; background: var(--surface-pop); border-radius: var(--r-control); box-shadow: var(--shadow-pop); }
 .menu-list button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none;
