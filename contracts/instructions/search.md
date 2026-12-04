@@ -9,6 +9,8 @@ Answer a "what", "when" or "why" question about my past work, with evidence.
 3. Run every query in `search`'s `online_lookups`, with the same wordings, whatever the question: meetings, documents and threads are often the only record. For "why" questions, read the reasoning there: Notion and Drive documents, Gmail and Google Chat threads, and GitHub PR discussions.
 4. If you find a decision or fact that isn't saved yet, save it with `propose_claim`, with evidence.
 
+**Not for time questions.** How long I spent in an app, on a site or on a project is in `get_day` and `get_week` (`computer_time`, `browsing`, each project's `focus_minutes`): searching for an app's name or for *idle* returns window titles, not totals.
+
 ## Output
 
 **Answer**: a direct answer, labelled verified or unconfirmed. If the evidence conflicts, say so and show both sides.

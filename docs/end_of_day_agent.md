@@ -42,6 +42,8 @@ The run is in `dontAsk` mode: anything not on the list is denied instead of wait
 
 The finish run gets only `get_day` and `Edit` inside that day's folder.
 
+**The network.** A laptop that just woke, or is on a train, has no connection at 19:30. The run waits for it up to 45 minutes, looking up only the name of the host Claude Code needs. If the connection drops before Claude did anything, the run waits and starts once more. A day whose run never got going is run again before the next scheduled run, without a review of its own; a run that failed part-way isn't repeated by itself.
+
 **A fixed tool list.** `pwi eod check --accept` records the connector tools allowed today: the ones loaded at the check, plus the ones past runs called and were allowed (the hook keeps their names in `eod_seen_tools.json`, since connectors often load after Claude Code reports its tools). With none of either it refuses, because an empty list would deny them all. `pwi eod check --unfix` drops the list. From then on a connector tool that isn't on the list is denied, by the run's allow list and by the hook, whatever its name says, and the run's record names it. Claude Code reports tools by name only, so a changed description of an accepted tool isn't seen.
 
 **The model.** `pwi eod model ID` pins the model for the run, the finish run and the wiki's compile run. Without a pin they use Claude Code's default. Each run's record (`run_records`) keeps the pin, the models that answered, Claude Code's version, the installed commit with a hash of the prompt, turns, tokens, cost, the tools denied and how it ended; never what Claude read or wrote.
