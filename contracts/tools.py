@@ -266,10 +266,14 @@ TOOLS = [
          obj()),
     read("search",
          "Keyword search over events, claims, artifact titles, wiki pages and the Firefox pages I visited. Try several "
-         "wordings; accents are ignored. Add app_usage to kinds to search window titles too. Local data only: "
-         "also run its online_lookups through the connectors, for Notion, Drive, mail, chat and meetings.",
+         "wordings; accents are ignored. Include exact terms: an identifier, a file name, a branch, a person's name, "
+         "or an error message in double quotes, which matches as that phrase. Each result has an id: pass the ones "
+         "you already have in exclude to get the next ones. Add app_usage to kinds to search window titles too. "
+         "Local data only: also run its online_lookups through the connectors, for Notion, Drive, mail, chat and meetings.",
          obj({
-             "query": {"type": "string", "minLength": 1, "description": "Plain keywords."},
+             "query": {"type": "string", "minLength": 1,
+                       "description": 'Plain keywords, any of which may match. "Words in double quotes" match as that exact '
+                                      "phrase. A file name, path or branch (collect_git.py, feature/retry-queue) matches whole."},
              "project": PROJECT,
              "since": DAY,
              "until": DAY,
@@ -277,6 +281,15 @@ TOOLS = [
                        "items": {"type": "string", "enum": SEARCH_KINDS},
                        "description": "Default: git, claude_code, claims, artifacts, wiki and firefox."},
              "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+             "exclude": {"type": "array", "uniqueItems": True, "maxItems": 200, "items": {"type": "string"},
+                         "description": "Result ids you already have, from earlier searches: they're left out, so the "
+                                        "next best matches come up."},
+             "context_words": {"type": "integer", "minimum": 5, "maximum": 60, "default": 12,
+                               "description": "How much text around each match its snippet shows. Raise it to read the "
+                                              "reasoning around a hit without opening it."},
+             "include_replaced": {"type": "boolean", "default": False,
+                                  "description": "Also return claims a newer claim replaced, labelled replaced, each with "
+                                                 "replaced_by. For how a value changed over time; never state one as current."},
          }, ["query"])),
     read("get_day",
          "Everything the layer knows about one workday: events by project, claims about that day, "

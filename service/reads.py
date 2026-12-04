@@ -181,7 +181,7 @@ def rests_on(evidence):
 
 
 def claim_item(db, c, today=None):
-    item = {"claim_id": c["id"], "type": c["type"], "text": c["text"], "label": LABELS[c["status"]],
+    item = {"claim_id": c["id"], "type": c["type"], "text": c["text"], "label": LABELS.get(c["status"], "replaced"),
             "project": c["project_id"], "version": c["version"]}
     for key in ("about_day", "due_at", "owner", "counterparty", "confidence"):
         if c[key] is not None:
@@ -191,9 +191,11 @@ def claim_item(db, c, today=None):
     item["evidence"] = evidence_list(db, c["id"], c["version"])
     item["rests_on"] = rests_on(item["evidence"])
     item.update(subjects.of(db, c["id"]))
-    replaces = subjects.pointers(db, c["id"]).get("replaces")
-    if replaces:
-        item["replaces"] = replaces
+    pointers = subjects.pointers(db, c["id"])
+    if pointers.get("replaces"):
+        item["replaces"] = pointers["replaces"]
+    if c["status"] == "superseded" and pointers.get("replaced_by"):
+        item["replaced_by"] = pointers["replaced_by"]
     may = [r["id"] for r in subjects.waiting(db, c["id"])]
     if may:
         item["may_replace"] = may
@@ -552,15 +554,47 @@ def fold(word):
     return "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
 
 
+QUOTED = re.compile(r'"([^"]+)"')
+IDENTIFIER = re.compile(r"\w+(?:[./:\\-]\w+)+")  # a file name, a path, a branch, a dotted or hyphenated name
+
+
 def fts_query(text):
-    """Plain keywords as an FTS5 query: any word matches; longer words also match as prefixes,
-    and by their stem without a common ending."""
+    """Plain keywords as an FTS5 query: any word matches; longer words also match as prefixes, and by their stem
+    without a common ending. Exact terms are kept whole, so a hit that has them ranks first:
+
+    - words in double quotes ("connection refused") match as that exact phrase;
+    - a file name, path, branch or dotted name (collect_git.py, feature/retry-queue) matches as its parts in
+      order, beside its parts on their own, of which the two-letter ones (py, md) aren't searched alone."""
+    folded = fold(text.lower())
     terms = []
-    for word in re.findall(r"\w+", fold(text.lower())):
-        terms.append(f'"{word}"*' if len(word) >= 3 else f'"{word}"')
-        stem = next((word[:-len(s)] for s in SUFFIXES if word.endswith(s) and len(word) - len(s) >= 3), None)
-        if stem:
-            terms.append(f'"{stem}"*')
+
+    def phrase(words):
+        if words:
+            terms.append('"' + " ".join(words) + '"')
+
+    for quoted in QUOTED.findall(folded):
+        phrase(re.findall(r"\w+", quoted.replace("_", " ")))
+    rest = QUOTED.sub(" ", folded)
+    parts_of_names = set()
+    for name in IDENTIFIER.findall(rest):
+        parts = re.findall(r"[^\W_]+", name)
+        phrase(parts)
+        parts_of_names.update(parts)
+    for word in re.findall(r"\w+", rest):
+        if "_" in word.strip("_"):  # snake_case is one name: its parts in order, then each part
+            parts = [p for p in word.split("_") if p]
+            phrase(parts)
+            parts_of_names.update(parts)
+            words = parts
+        else:
+            words = [word]
+        for w in words:
+            if w in parts_of_names and len(w) < 3:
+                continue
+            terms.append(f'"{w}"*' if len(w) >= 3 else f'"{w}"')
+            stem = next((w[:-len(s)] for s in SUFFIXES if w.endswith(s) and len(w) - len(s) >= 3), None)
+            if stem:
+                terms.append(f'"{stem}"*')
     return " OR ".join(dict.fromkeys(terms)) or None
 
 
@@ -580,12 +614,28 @@ def merged(lists, limit):
     return [item for _, _, item in ranked[:limit]]
 
 
+SNIPPET_WORDS = 12
+
+
+def same_thing(item):
+    """What makes two results the same thing said twice: a claim's words, or a commit's subject, in one project."""
+    if item["item_type"] == "claim":
+        return ("claim", item.get("project"), " ".join(re.findall(r"\w+", fold(item["text"].lower()))))
+    if item["item_type"] == "event" and item.get("type", "").startswith("git."):
+        return ("event", item.get("project"), item.get("type"), " ".join(re.findall(r"\w+", fold((item.get("title") or item["id"]).lower()))))
+    return (item["item_type"], item["id"])
+
+
 def search(db, args):
     query = fts_query(args["query"])
     if query is None:
         return {"results": [], "found": False, "gaps": ["The query has no words to search for."]}
     kinds = args.get("kinds") or DEFAULT_SEARCH_KINDS
     limit = args.get("limit", 20)
+    words = int(args.get("context_words", SNIPPET_WORDS))  # the text around a hit; FTS5 gives at most 64 tokens
+    exclude = set(args.get("exclude") or [])  # what Claude already has: left out, so the next ones come up
+    room = limit + len(exclude)  # read that many more from each index, so leaving some out doesn't shorten the list
+    statuses = OPEN[:-1] + ", 'superseded')" if args.get("include_replaced") else OPEN
     project, since, until = args.get("project"), args.get("since"), args.get("until")
     # One list per index. BM25 scores from different indexes can't be compared, so each list is ranked
     # by itself and the lists are merged by rank (see merged, below).
@@ -593,7 +643,7 @@ def search(db, args):
 
     def events(group, condition, cap, key=None):
         """Matching events; with `key`, each page or window once, with how many matches it had."""
-        sql = ("SELECT e.*, snippet(events_fts, -1, '«', '»', '…', 12) AS snip, bm25(events_fts, 2.0, 1.0) AS rank"
+        sql = (f"SELECT e.*, snippet(events_fts, -1, '«', '»', '…', {words}) AS snip, bm25(events_fts, 2.0, 1.0) AS rank"
                f" FROM events_fts JOIN events_for_claude e ON e.seq = events_fts.rowid WHERE events_fts MATCH ? AND ({condition})")
         params = [query]
         for clause, value in (("e.project_id = ?", project), ("e.local_day >= ?", since), ("e.local_day <= ?", until)):
@@ -618,10 +668,10 @@ def search(db, args):
 
     work = [EVENT_KINDS[k] for k in kinds if k in EVENT_KINDS]
     if work:
-        events("events", f"e.type <> 'git.snapshot' AND ({' OR '.join(work)})", limit)
+        events("events", f"e.type <> 'git.snapshot' AND ({' OR '.join(work)})", room)
     # Visits and windows repeat, so each page or title comes once; and unless asked for alone, they get a
     # share of the results, so they don't push out commits and claims.
-    share = limit if set(kinds) <= {"firefox", "app_usage"} else max(5, limit // 4)
+    share = (limit if set(kinds) <= {"firefox", "app_usage"} else max(5, limit // 4)) + len(exclude)
     if "firefox" in kinds:
         events("firefox", "e.type = 'firefox.visit' AND e.gone_at IS NULL", share, key=lambda r: json.loads(r["payload"]).get("url"))
     if "app_usage" in kinds:
@@ -629,21 +679,21 @@ def search(db, args):
 
     if "claims" in kinds:
         day = "COALESCE(c.about_day, substr(c.version_at, 1, 10))"
-        sql = ("SELECT c.*, snippet(claims_fts, 0, '«', '»', '…', 12) AS snip, bm25(claims_fts) AS rank"
+        sql = (f"SELECT c.*, snippet(claims_fts, 0, '«', '»', '…', {words}) AS snip, bm25(claims_fts) AS rank"
                " FROM claims_fts JOIN claims_for_claude c ON c.seq = claims_fts.rowid"
-               f" WHERE claims_fts MATCH ? AND c.status IN {OPEN}")
+               f" WHERE claims_fts MATCH ? AND c.status IN {statuses}")
         params = [query]
         for clause, value in (("c.project_id = ?", project), (f"{day} >= ?", since), (f"{day} <= ?", until)):
             if value:
                 sql += f" AND {clause}"
                 params.append(value)
-        for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, limit)).fetchall():
+        for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, room)).fetchall():
             item = claim_item(db, r)
             lists["claims"].append((r["rank"], {"item_type": "claim", "id": r["id"], "local_day": r["about_day"] or r["version_at"][:10],
                                       "snippet": r["snip"], **item}))
 
     if "artifacts" in kinds:
-        sql = ("SELECT a.*, snippet(artifacts_fts, 0, '«', '»', '…', 12) AS snip, bm25(artifacts_fts) AS rank"
+        sql = (f"SELECT a.*, snippet(artifacts_fts, 0, '«', '»', '…', {words}) AS snip, bm25(artifacts_fts) AS rank"
                " FROM artifacts_fts JOIN artifacts a ON a.seq = artifacts_fts.rowid WHERE artifacts_fts MATCH ?"
                " AND NOT EXISTS (SELECT 1 FROM labels l WHERE l.item_type = 'artifact' AND l.item_id = a.id)"
                " AND " + NOT_CONFIDENTIAL_PROJECT.format(column="a.project_id"))
@@ -651,17 +701,37 @@ def search(db, args):
         if project:
             sql += " AND a.project_id = ?"
             params.append(project)
-        for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, limit)):
+        for r in db.execute(sql + " ORDER BY rank LIMIT ?", (*params, room)):
             lists["artifacts"].append((r["rank"], {"item_type": "artifact", "id": r["id"], "kind": r["kind"], "title": r["title"],
                                       "url": r["url"], "project": r["project_id"], "snippet": r["snip"]}))
 
     if "wiki" in kinds:
         import wiki  # here, not at the top: wiki imports this module
-        lists["wiki"] += wiki.search_hits(db, query, project, limit)
+        lists["wiki"] += wiki.search_hits(db, query, project, room, words)
 
+    # What Claude already has is left out, and the same thing found twice is shown once, before the lists are cut.
+    left_out, folded = 0, 0
+    for group, found in lists.items():
+        kept, seen = [], {}
+        for rank, item in sorted(found, key=lambda pair: pair[0]):
+            if item["id"] in exclude:
+                left_out += 1
+                continue
+            same = same_thing(item)
+            if same in seen:
+                seen[same].setdefault("duplicates", []).append(item["id"])
+                folded += 1
+                continue
+            seen[same] = item
+            kept.append((rank, item))
+        lists[group] = kept
     results = merged(lists, limit)
     result = {"query": args["query"], "results": results, "found": bool(results),
               "online_lookups": search_lookups(db, args["query"], since, until)}
+    if left_out:
+        result["left_out"] = left_out
+    if folded:
+        result["duplicates_folded"] = folded
     if not results:
         result["gaps"] = [f"Nothing matched '{args['query']}' in the local layer. Try other wordings, in Portuguese "
                           "and English, or a file, branch or project name, and run online_lookups before saying not found."]

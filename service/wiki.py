@@ -602,7 +602,7 @@ def for_project(db, project_id):
             "note": "Read sections in full with get_wiki_page(page, sections)."}
 
 
-def search_hits(db, query, project, limit):
+def search_hits(db, query, project, limit, words=12):
     """Wiki sections and pages matching a search, as (rank, item) pairs; only what Claude may see."""
     reader = Reader(db)
     target = project_page_id(db, project) if project else None
@@ -617,7 +617,7 @@ def search_hits(db, query, project, limit):
                           " sec.version WHERE sec.page_id = ? AND l.target = ? LIMIT 1", (page["id"], target)).fetchone()
 
     found, seen = [], set()
-    for r in db.execute("SELECT rowid, snippet(wiki_fts, -1, '«', '»', '…', 12) AS snip, bm25(wiki_fts, 2.0, 1.0) AS rank"
+    for r in db.execute("SELECT rowid, snippet(wiki_fts, -1, '«', '»', '…', " + str(int(words)) + ") AS snip, bm25(wiki_fts, 2.0, 1.0) AS rank"
                         " FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY rank LIMIT ?", (query, limit * 5)).fetchall():
         sec = db.execute("SELECT sec.* FROM wiki_statements st JOIN wiki_sections sec ON sec.seq = st.section_seq"
                          " JOIN wiki_current v ON v.page_id = sec.page_id AND v.version = sec.version WHERE st.seq = ?",
@@ -629,18 +629,19 @@ def search_hits(db, query, project, limit):
             continue
         seen.add((sec["page_id"], sec["section_id"]))
         shown = [item for item, _ in reader.statements(sec["seq"])]
-        found.append((r["rank"], {"item_type": "wiki", "page": page["id"], "title": page["title"], "section": sec["section_id"],
+        found.append((r["rank"], {"item_type": "wiki", "id": f"{page['id']}#{sec['section_id']}", "page": page["id"],
+                                  "title": page["title"], "section": sec["section_id"],
                                   "heading": sec["heading"], "snippet": r["snip"],
                                   "labels": dict(Counter(s["label"] for s in shown)),
                                   "stale": reader.staleness(page, current(db, page["id"]), detail=False)["is_stale"]}))
-    for r in db.execute("SELECT rowid, snippet(wiki_pages_fts, -1, '«', '»', '…', 12) AS snip,"
+    for r in db.execute("SELECT rowid, snippet(wiki_pages_fts, -1, '«', '»', '…', " + str(int(words)) + ") AS snip,"
                         " bm25(wiki_pages_fts, 3.0, 2.0, 1.0) AS rank FROM wiki_pages_fts WHERE wiki_pages_fts MATCH ?"
                         " ORDER BY rank LIMIT ?", (query, limit)).fetchall():
         v = db.execute("SELECT * FROM wiki_current WHERE seq = ?", (r["rowid"],)).fetchone()
         page = reader.page(v["page_id"]) if v else None
         if v is None or not allowed(page) or any(p == page["id"] for p, _ in seen):
             continue
-        found.append((r["rank"], {"item_type": "wiki", "page": page["id"], "title": page["title"], "kind": page["kind"],
+        found.append((r["rank"], {"item_type": "wiki", "id": page["id"], "page": page["id"], "title": page["title"], "kind": page["kind"],
                                   "summary": v["summary"], "snippet": r["snip"],
                                   "stale": reader.staleness(page, v, detail=False)["is_stale"]}))
     return found
