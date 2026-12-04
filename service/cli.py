@@ -603,6 +603,8 @@ def eod_command(db, args):
                 print(f"Review not posted: {posted['gaps'][0]}")
             return 1 if any(r["status"] == "failed" for r in done["days"]) else 0
         elif args.step == "run":
+            if not args.day:  # the scheduled run first catches up the days whose run never got going
+                eod.catch_up(db, each=lambda r: print(f"{r['day']} (caught up): {r['status']}. {r['detail']}", flush=True))
             done = eod.run(db, args.day, args.force)
             print(f"{done['day']}: {done['status']}. {done['detail']}")
             posted = done.get("review") or {}

@@ -26,6 +26,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -353,6 +354,77 @@ def hook_settings(overrides, accepted=None):
     return path
 
 
+# The network (a run at 19:30 on a laptop that just woke, or on a train, has none for a while) ---------------
+
+NETWORK_WAIT = 45 * 60  # seconds a run waits for the network before giving up
+NETWORK_EVERY = 30
+NETWORK_HOST = "api.anthropic.com"  # the host Claude Code itself needs: only its name is looked up, nothing is sent
+NO_NETWORK = ("can't reach the api", "eai_again", "enotfound", "econnrefused", "econnreset", "etimedout", "name resolution",
+              "network", "connection error", "fetch failed", "getaddrinfo")
+CATCH_UP_DAYS = 7
+
+
+def online():
+    """Whether names resolve: the first thing that fails without a connection. Tests and offline setups turn the
+    check off with PWI_NO_NETWORK_CHECK=1."""
+    if os.environ.get("PWI_NO_NETWORK_CHECK") == "1":
+        return True
+    try:
+        socket.getaddrinfo(NETWORK_HOST, 443)
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_network(limit=None, sleep=time.sleep):
+    """Waits until the network is there, up to the limit. Returns the seconds waited; raises when it never came,
+    so the run is recorded as not started for want of a network, and is caught up at the next run."""
+    limit = NETWORK_WAIT if limit is None else limit
+    waited = 0
+    while not online():
+        if waited >= limit:
+            raise failed(f"No network for {limit // 60} minutes, so the run didn't start. It will be caught up at the "
+                         "next run, or now with: pwi eod run --day DAY", "no network")
+        sleep(NETWORK_EVERY)
+        waited += NETWORK_EVERY
+    return waited
+
+
+def lost_network(error):
+    """Whether a failed run failed for want of a network before it spent anything: such a run is safe to repeat."""
+    result = error.result if isinstance(getattr(error, "result", None), dict) else {}
+    spent = (result.get("num_turns") or 0) > 1 or (result.get("total_cost_usd") or 0) > 0
+    return not spent and any(sign in str(error).lower() for sign in NO_NETWORK)
+
+
+def missed_days(db, today=None):
+    """Recent workdays whose run never got going: every run of the day failed before spending a turn, and none
+    succeeded. Oldest first. A run that failed after it started (a cap, an error part-way) isn't repeated by itself."""
+    today = today or date.today()
+    since = (today - timedelta(days=CATCH_UP_DAYS)).isoformat()
+    rows = db.execute(
+        "SELECT e.day, MAX(e.status = 'ok') AS ok, MAX(COALESCE(r.turns, 0)) AS turns, MAX(COALESCE(r.cost_usd, 0)) AS cost"
+        " FROM eod_runs e LEFT JOIN run_records r ON r.kind = 'eod' AND r.run_id = e.id"
+        " WHERE e.kind = 'run' AND e.status <> 'running' AND e.day >= ? AND e.day < ? GROUP BY e.day ORDER BY e.day",
+        (since, today.isoformat())).fetchall()
+    return [r["day"] for r in rows if not r["ok"] and r["turns"] <= 1 and not r["cost"]]
+
+
+def catch_up(db, each=None):
+    """Runs the missed days before today's, without posting a review for each: today's run posts what's waiting."""
+    results = []
+    if not online():  # today's run will wait for the network; the missed days wait for the run after
+        return results
+    for day in missed_days(db):
+        result = run(db, day, force=True, post=False)
+        results.append(result)
+        if each:
+            each(result)
+        if result["status"] == "failed":
+            break
+    return results
+
+
 def budget_of(s, kind):
     return (s.get("budgets") or run_contract.DEFAULTS)[kind]
 
@@ -503,8 +575,9 @@ def run(db, day=None, force=False, post=True):
     folder.mkdir(parents=True, exist_ok=True)
     run_id = begin(db, day, "run")
     detail, status, posted, result = "", "ok", None, None
-    started, prompt = time.time(), ""
+    started, prompt, waited, retried = time.time(), "", 0, False
     try:
+        waited = wait_for_network()
         collect.run(paths.STORE_PATH, "schedule")
         tools = check(db)
         if not tools["pwi_connected"]:  # without the layer's tools the run can only spend turns
@@ -516,9 +589,21 @@ def run(db, day=None, force=False, post=True):
                         review="the Chat app is connected" if connected and review.review_space(db) else
                         "the Chat app isn't set up yet, so they wait for the review in Claude Desktop")
         prompt += "\n\n---\n\n" + COMMON.read_text(encoding="utf-8") + "\n---\n\n" + definitions.text(db=db)
-        result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
-                            hook=True)
+        try:
+            result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
+                                hook=True)
+        except EodError as e:
+            if not lost_network(e):
+                raise
+            # The connection dropped before Claude did anything: wait for it, and try once more.
+            waited += wait_for_network()
+            result = ask_claude(s, prompt, tools["allowed"], tools["blocked"], folder, folder, RUN_TIMEOUT,
+                                hook=True)
+            retried = True
         detail = run_detail(result)
+        if waited or retried:
+            detail += ("; waited " + (f"{round(waited / 60)} min" if waited >= 60 else f"{waited} s") + " for the network"
+                       if waited else "") + ("; started again after the connection dropped" if retried else "")
         if tools.get("new"):
             detail += (f"; {len(tools['new'])} connector tools not on my accepted list were denied "
                        f"({', '.join(tools['new'][:3])}{'…' if len(tools['new']) > 3 else ''}): pwi eod check --accept")

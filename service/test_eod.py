@@ -177,7 +177,7 @@ threading.Thread(target=fake.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{fake.server_address[1]}"
 os.environ.update({"HOME": str(TMP), "XDG_DATA_HOME": str(TMP / "data"), "XDG_CONFIG_HOME": str(TMP / "config"),
                    "XDG_RUNTIME_DIR": str(TMP / "run"), "CLAUDE_CONFIG_DIR": str(TMP / "claude"),
-                   "PWI_SECRET_STORE": "file", "PWI_NO_SYSTEMD": "1", "PWI_GOOGLE_OAUTH_URL": f"{BASE}/oauth",
+                   "PWI_SECRET_STORE": "file", "PWI_NO_SYSTEMD": "1", "PWI_NO_NETWORK_CHECK": "1", "PWI_GOOGLE_OAUTH_URL": f"{BASE}/oauth",
                    "PWI_GOOGLE_API_URL": f"{BASE}/chat", "PWI_PUBSUB_URL": f"{BASE}/pubsub",
                    "ANTHROPIC_API_KEY": "sk-ant-should-not-reach-claude", "FAKE_CLAUDE_LOG": str(TMP / "claude-calls.jsonl")})
 sys.path[:0] = [str(HERE), str(HERE.parent / "contracts")]
@@ -238,6 +238,12 @@ prompt = sys.stdin.read()
 with open(os.environ["FAKE_CLAUDE_LOG"], "a") as log:
     log.write(json.dumps({"argv": args, "cwd": os.getcwd(), "prompt": prompt,
                           "api_key": "ANTHROPIC_API_KEY" in os.environ}) + "\n")
+once = os.environ.get("FAKE_CLAUDE_NO_NETWORK_ONCE")
+if once and not os.path.exists(once):
+    open(once, "w").close()
+    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "num_turns": 1,
+                      "result": "API Error: Can't reach the API server - check your internet or DNS (EAI_AGAIN)"}))
+    sys.exit(1)
 if os.environ.get("FAKE_CLAUDE_FAIL"):
     sessions = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", "-somewhere")
     os.makedirs(sessions, exist_ok=True)
@@ -709,6 +715,50 @@ def main():
     del os.environ["FAKE_CLAUDE_NEW_FLAGS"]
     run_contract._flags.clear()
     store.set_setting(db, "eod.budgets", None)
+    # the network: wait for it, try again when it drops before anything was done, catch up the days it never came
+    real_online, real_every, real_wait = eod.online, eod.NETWORK_EVERY, eod.NETWORK_WAIT
+    answers_ = iter([False, False, True])
+    eod.online = lambda: next(answers_, True)
+    slept = []
+    check("a run waits for the network, asking every half minute",
+          eod.wait_for_network(sleep=slept.append) == 60 and slept == [30, 30])
+    eod.online = lambda: False
+    try:
+        eod.wait_for_network(limit=60, sleep=slept.append)
+        check("and gives up at its limit, saying the run didn't start", False)
+    except eod.EodError as e:
+        check("and gives up at its limit, saying the run didn't start", "No network for 1 minutes" in str(e) and e.ended == "no network")
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    eod.NETWORK_EVERY, eod.NETWORK_WAIT = 0, 0
+    calls = len(claude_calls())
+    offline = eod.run(db, yesterday, force=True)
+    check("with no network, the run is recorded as not started, and Claude isn't called",
+          offline["status"] == "failed" and "No network" in offline["detail"] and len(claude_calls()) == calls
+          and db.execute("SELECT ended FROM run_records ORDER BY id DESC").fetchone()[0] == "no network")
+    check("that day is one to catch up; a day whose run failed part-way isn't",
+          eod.missed_days(db) == [yesterday] and "2026-11-19" not in eod.missed_days(db, date(2026, 11, 21)))
+    check("while still offline, nothing is caught up", eod.catch_up(db) == [])
+    answers_ = iter([True, True, False, True])  # there for the catch-up's check and the run's start, then gone once
+    eod.online = lambda: next(answers_, True)
+    caught = eod.catch_up(db)
+    check("once the network is back, the missed day is run, without a review of its own",
+          [(r["day"], r["status"]) for r in caught] == [(yesterday, "ok")] and caught[0]["review"] is None
+          and eod.missed_days(db) == [])
+    eod.online = lambda: True
+    os.environ["FAKE_CLAUDE_NO_NETWORK_ONCE"] = str(TMP / "dropped-once")
+    calls = len(claude_calls())
+    again = eod.run(db, "2026-11-12", force=True)
+    del os.environ["FAKE_CLAUDE_NO_NETWORK_ONCE"]
+    check("a connection that drops before Claude did anything is waited for, and the run starts once more",
+          again["status"] == "ok" and "started again after the connection dropped" in again["detail"]
+          and len(claude_calls()) == calls + 2)
+    check("a failure that isn't the network, or came after work was done, isn't repeated",
+          not eod.lost_network(eod.failed("Claude stopped with an error: stopped", "error_during_execution", {"num_turns": 1}))
+          and not eod.lost_network(eod.failed("API Error: Can't reach the API server", "error_during_execution",
+                                              {"num_turns": 40, "total_cost_usd": 1.2}))
+          and eod.lost_network(eod.failed("API Error: Can't reach the API server (EAI_AGAIN)", "error_during_execution", {"num_turns": 1})))
+    eod.online, eod.NETWORK_EVERY, eod.NETWORK_WAIT = real_online, real_every, real_wait
+
     took = run_contract.used(db)["eod"]
     check("the budget report shows what past runs took, and how many stopped at a cap",
           took["runs"] >= 5 and took["most_turns"] == 250 and took["capped"] == 1 and abs(took["most_cost"] - 0.4321) < 1e-6)
