@@ -268,7 +268,8 @@ TOOLS = [
          "Keyword search over events, claims, artifact titles, wiki pages and the Firefox pages I visited. Try several "
          "wordings; accents are ignored. Include exact terms: an identifier, a file name, a branch, a person's name, "
          "or an error message in double quotes, which matches as that phrase. Each result has an id: pass the ones "
-         "you already have in exclude to get the next ones. Add app_usage to kinds to search window titles too. "
+         "you already have in exclude to get the next ones. Add app_usage to kinds to search window titles too. For how much time went "
+         "to an app, a site or a project, don't search: get_day and get_week give computer_time and browsing. "
          "Local data only: also run its online_lookups through the connectors, for Notion, Drive, mail, chat and meetings.",
          obj({
              "query": {"type": "string", "minLength": 1,

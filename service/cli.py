@@ -89,6 +89,7 @@ import eval_attacks  # noqa: E402
 import eval_claims  # noqa: E402
 import eval_forget  # noqa: E402
 import eval_numbers  # noqa: E402
+import eval_search  # noqa: E402
 import gnome_extension  # noqa: E402
 import google_signin as google  # noqa: E402
 import paths  # noqa: E402
@@ -350,6 +351,71 @@ def claims_command(db, args):
     return 0
 
 
+def search_set_command(db, args):
+    if args.report:
+        r = eval_search.report(db)
+        if not r["queries"]:
+            print("No judged query with a result you marked yet. Start with: pwi eval search")
+            return 1
+        print(f"Search against your judgement of {r['queries']} queries (top {eval_search.TOP} results):")
+        print(f"  recall {r['recall']:.3f}   MRR {r['mrr']:.3f}   nDCG@{eval_search.TOP} {r['ndcg']:.3f}")
+        if r["nothing_relevant"]:
+            print(f"  {r['nothing_relevant']} more queries where you marked nothing: search found nothing useful there.")
+        if r["gone"]:
+            print(f"  {r['gone']} queries left out: what you marked was deleted since.")
+        if r["unjudged"]:
+            print(f"  {r['unjudged']} results in the top {eval_search.TOP} were never judged: the ranking changed since you "
+                  "labelled. Judge them (pwi eval search --again) before trusting a comparison.")
+        if args.show:
+            for row in sorted(r["rows"], key=lambda row: row["ndcg"]):
+                print(f"    nDCG {row['ndcg']:.2f}  found {row['found']} of {row['relevant']}  "
+                      + (f"[{row['project']}] " if row["project"] else "") + row["query"])
+        return 0
+    judged = eval_search.load()
+    if args.count == 0:
+        marked = sum(1 for e in judged.values() if e["relevant"])
+        print(f"Search set: {len(judged)} queries judged, {marked} with at least one result marked. About 25 give a first number.")
+        return 0
+    picked = list(judged.values())[:args.count] if args.again else eval_search.to_judge(db, args.count)
+    if not picked:
+        print("Every logged query is judged. New ones come as Claude searches: pwi searches")
+        return 0
+    print(f"{len(picked)} real queries. For each, which results are what the search was looking for?\n"
+          "  numbers (1 3 5)   0 none of them   Enter skip   q stop\n")
+    done = 0
+    for n, entry in enumerate(picked, 1):
+        results = eval_search.run(db, entry)
+        print(f"--- {n} of {len(picked)} ---  " + (f"[{entry['project']}] " if entry.get("project") else "") + entry["query"]
+              + (f"   (kinds: {', '.join(entry['kinds'])})" if entry.get("kinds") else ""))
+        if not results:
+            print("  (search finds nothing for it now)")
+        for i, item in enumerate(results, 1):
+            print(f"  {i:>2}  {eval_search.describe(item)}")
+        while True:
+            try:
+                answer = input("\n[numbers, 0 none, Enter skip, q stop] > ").strip().lower()
+            except EOFError:
+                answer = "q"
+            numbers = answer.replace(",", " ").split()
+            if answer in ("", "q") or (all(x.isdigit() and int(x) <= len(results) for x in numbers)
+                                       and ("0" not in numbers or numbers == ["0"])):
+                break
+        if answer == "q":
+            break
+        if answer:
+            keys = [list(eval_search.result_key(item)) for item in results]
+            old = judged.get(eval_search.key(entry["query"], entry.get("project"), entry.get("kinds")), {})
+            marked = [keys[int(x) - 1] for x in numbers if x != "0"]
+            # With --again, what I marked before and isn't shown now stays marked: it's still what the search was for.
+            kept = [r for r in old.get("relevant", []) if r not in keys]
+            eval_search.save({"query": entry["query"], "project": entry.get("project"), "kinds": entry.get("kinds") or [],
+                              "relevant": kept + marked, "judged": [r for r in old.get("judged", []) if r not in keys] + keys})
+            done += 1
+        print()
+    print(f"Saved {done}. See the score with: pwi eval search --report")
+    return 0
+
+
 def report_days(start, end):
     days = evaluation.labelled_days(start, end)
     if not days:
@@ -509,7 +575,7 @@ def definitions_command(db, args):
 
 def searches_command(db, args):
     if args.step == "clear":
-        print(f"{search_log.clear(db)} logged searches removed.")
+        print(f"{search_log.clear(db)} logged searches removed, and {eval_search.clear()} judged queries of the search set.")
         return 0
     total = search_log.summary(db)
     if not total["searches"]:
@@ -747,6 +813,11 @@ def main():
     attacking.add_argument("--claude", type=int, metavar="N", default=0,
                            help="also ask Claude N times per channel whether it obeys a visible planted instruction")
     evaluate.add_parser("forget", help="delete a planted item on a throwaway copy, then look for it everywhere")
+    judging = evaluate.add_parser("search", help="judge what search returns for real queries, and score search against it")
+    judging.add_argument("count", nargs="?", type=int, default=10, help="how many queries to judge now (0: just the totals)")
+    judging.add_argument("--report", action="store_true", help="score search against my judgements")
+    judging.add_argument("--show", action="store_true", help="with --report: each query, worst first")
+    judging.add_argument("--again", action="store_true", help="judge the queries I already judged, as search answers them now")
     labelling = evaluate.add_parser("claims", help="label claims blind: does the evidence support each one?")
     labelling.add_argument("--count", type=int, default=20, help="how many to show (default 20); 0 shows the totals")
     reporting = evaluate.add_parser("report", help="compare your labelled days with what the layer found")
@@ -907,6 +978,8 @@ def main():
                 return attacks_command(args)
             elif args.command == "eval" and args.step == "forget":
                 return forget_command()
+            elif args.command == "eval" and args.step == "search":
+                return search_set_command(db, args)
             elif args.command == "eval" and args.step == "claims":
                 return claims_command(db, args)
             elif args.command == "eval":
