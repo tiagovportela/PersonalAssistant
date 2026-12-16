@@ -8,12 +8,12 @@ Status values: confirmed, mostly_right, partly_wrong, wrong, outdated, misleadin
 
 ## Short answer
 
-Checked 2026-12-16 against Anthropic's documentation and announcements, the two projects' own repositories, and what this cloud session's own tools state.
+Checked 2026-12-16 against Anthropic's documentation and announcements, the two projects' own repositories, and first-hand observation in a Claude Code cloud session.
 
 **The Option A table is mostly accurate, and where it is wrong it understates the hosted option.**
 
 - Confirmed: the cloud VM size (4 vCPU, 16 GB), the hourly floor on cloud schedules, per-person Google sign-in behind an Owner-enabled connector, per-project memory with an organisation switch, no Google Chat surface, connectors that cannot reach a VPN-only server, and self-hosted environments in beta.
-- Partly wrong: "No native notification from cloud tasks" and "Phone push exists only through Remote Control". The Cowork documentation says a finished task sends a phone notification, and this session's scheduled-task tool offers push and email on completion. The public Claude Code pages document push only under Remote Control, which is probably where the statement came from.
+- Partly wrong: "No native notification from cloud tasks" and "Phone push exists only through Remote Control". The Cowork documentation says a finished task sends a phone notification, and the scheduled-task tool of a cloud session offers push and email on completion. The public Claude Code pages document push only under Remote Control, which is probably where the statement came from.
 - Misleading by omission: Claude Tag appears only as "a Slack incident bot". It is Anthropic's shipped team agent with proactive ("ambient") behaviour, scheduled routines and private direct messages, in beta on Team. It runs in Slack only, so it does not give this company Google Chat.
 - Not found in any page I opened: that Meetings "sends a recap email" and that it needs a verified domain.
 - "Nothing new. Seats are paid" holds for seats. It leaves out per-seat usage limits, that Meetings is free "during the beta", and that Claude Tag channel work is billed as usage.
@@ -64,7 +64,7 @@ Checked 2026-12-16 against Anthropic's documentation and announcements, the two 
 - Source: Claude Code docs, "Claude Code on mobile", https://code.claude.com/docs/en/mobile.md (opened 2026-12-16). Depth: full_text.
   - "A cloud session you start on your laptop is ready to review from your phone, and one you start from your phone is waiting when you're back at your desk."
 - Source: "Use Claude Code in the cloud", https://code.claude.com/docs/en/claude-code-on-the-web (opened 2026-12-16). "Cloud sessions are available on Pro, Max, Ultra, and Team plans, and for Enterprise users with a seat that includes Claude Code".
-- First hand: this session's VM reports 4 CPUs and 15 GiB (nproc, free -g), consistent with "16 GB".
+- First hand: a cloud session's VM reports 4 CPUs and 15 GiB (nproc, free -g), consistent with "16 GB".
 - Limits the proposal leaves out: sessions need a GitHub repository to clone ("select a repository and branch from the Code tab"), and the docs call the figures "approximate ... may change over time". A cloud session is a coding-agent VM tied to a repository; for non-engineering staff the equivalent surface is claude.ai chat or Cowork, not Claude Code on the web.
 
 ### C3. Scheduled tasks: "run in the cloud with the person's connectors, at most hourly" (Beta) - MOSTLY RIGHT
@@ -119,7 +119,7 @@ Checked 2026-12-16 against Anthropic's documentation and announcements, the two 
   - The cloud scheduled-tasks page (https://code.claude.com/docs/en/routines) has no section on notifications; its example has the task post "a summary to Slack".
 - What contradicts it:
   - Source: Claude documentation, Cowork surfaces, https://claude.com/docs/cowork/surfaces#switch-devices-during-a-task (search-endpoint text, opened 2026-12-16). Type: product_docs. Depth: snippet. "When a task finishes or needs your input, you get a notification on your phone." Cowork tasks run in the cloud on Team plans ("Cowork in the cloud ... Team plans: on by default").
-  - First hand, 2026-12-16: this cloud session's scheduled-task tool has a notifications option described as "push sends to the owner's phone when a run finishes with something noteworthy; email sends the same summary to their inbox", for tasks that start a fresh session on each run. A push-notification tool is also listed among this session's tools. No Remote Control connection or personal machine is involved in either.
+  - First hand, 2026-12-16: the scheduled-task tool of a cloud session has a notifications option described as "push sends to the owner's phone when a run finishes with something noteworthy; email sends the same summary to their inbox", for tasks that start a fresh session on each run. A push-notification tool is also listed among that session's tools. No Remote Control connection or personal machine is involved in either.
   - Source: Claude Tag routines, https://claude.com/docs/claude-tag/users/routines.md (opened 2026-12-16). Depth: full_text. "Claude does send a completion or failure notice to whoever set up the routine, when that person's Slack account is connected to their Claude account." (Slack only.)
 - What stays true: the cron floor is hourly ("You can schedule a job to run at most once an hour" in Claude Tag; "Expressions that run more often than once per hour are rejected" in Claude Code), and runs set exactly on the hour "can start several minutes late". A notification "when a run finishes" is not an agent that decides at 09:55 to say "your meeting starts in 5 minutes". So the gap is narrower than the proposal says, not closed. Google Calendar's own reminders already cover that particular example.
 - "post through Google's Chat MCP server": a Google-run Chat MCP server exists, with a precondition. Source: https://claude.com/docs/third-party/claude-desktop/connectors-google-cloud#other-google-servers (search-endpoint text). Google's Workspace servers "(Gmail, Drive, Calendar, Docs, Sheets, Slides, and Chat)" need "a Google Cloud project enrolled in Google's Workspace Developer Preview Program". I did not open Google's page.

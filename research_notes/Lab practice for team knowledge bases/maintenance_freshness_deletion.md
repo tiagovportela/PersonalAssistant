@@ -15,7 +15,7 @@ Date of work: 2026-12-16. Sources are labelled by type and depth. "On disk" mean
 
 How do the frontier labs and the research keep a knowledge base current and true, and is Git history, which the proposal calls "the deciding row", a guarantee of truth?
 
-## What the proposal says (first hand, /tmp/claude-0/s/457789160705/scratchpad/proposal.txt)
+## What the proposal says (first hand, from the text of the proposal)
 
 - "A knowledge base is only worth building if we can trust it in five years: that nothing in it can quietly disappear, that we know who wrote every line" (lines 154-155).
 - "History is the deciding row. With Git, nothing anyone does can erase the record: a deleted page is one revert away, and every line can be traced to the person and the day it changed." (lines 210-212).
@@ -166,4 +166,4 @@ Against "Git history is worthless as a trust mechanism":
 - arXiv 2610.18052 (2026-10-13) and 2610.10265 (2026-10-07): abstracts opened this session.
 - Microsoft Learn, "Data Subject Requests for the GDPR and CCPA", learn.microsoft.com/en-us/compliance/regulatory/gdpr-data-subject-requests (opened this session). lab_product docs, full_text.
 - Snippets only: GitHub Docs (removing sensitive data); EDPB Guidelines 02/2025 (v2.0, 2026-07-07); AEPD agentic AI guidance (Feb 2026); CNIL note (2026-07-20); Google documentation guide; "Software Engineering at Google" ch. 10; MacNamara SREcon16 slides; GOV.UK technology blog (2020-09-25).
-- Proposal: /tmp/claude-0/s/457789160705/scratchpad/proposal.txt. first_hand.
+- Proposal: the text of the proposal, saved as `proposal.txt` in the review's working folder. first_hand.

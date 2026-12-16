@@ -24,7 +24,7 @@ Verdict in one line: "there is no ontology" overreaches as worded; "there is no 
 
 ## What the proposal says about structure
 
-Source: /tmp/claude-0/s/457789160705/scratchpad/proposal.txt (first-hand reading, pages 3-5).
+Source: the text of the proposal, saved as `proposal.txt` in the review's working folder (first-hand reading, pages 3-5).
 
 - "One site, one repository: knowledge-base holds every page as a Markdown file, one folder per topic. README.md is the wiki's home page."
 - Comparison table, row "Structure": "One tree: sections, breadcrumbs, tags, backlinks; a page's address is its path".
@@ -136,7 +136,7 @@ Cited from "/home/user/PersonalAssistant/reports/Frontier methods since February
 
 ## What Wiki.js 3 offers as a light schema
 
-Source: Wiki.js 3 documentation on docs.js.wiki, files in /tmp/claude-0/s/457789160705/scratchpad/wj (guide_page-properties.txt modified 2026-11-22; guide_glossary.txt modified 2026-10-11; guide_tags.txt modified 2026-10-11; dev_mcp.txt modified 2026-10-21; guide_pages.txt; blog_release.txt). Type: product_docs. Depth: full_text. These are the product's own claims; nothing here was tested first-hand by me.
+Source: Wiki.js 3 documentation on docs.js.wiki, saved copies in the review's working folder `wj/` (guide_page-properties.txt modified 2026-11-22; guide_glossary.txt modified 2026-10-11; guide_tags.txt modified 2026-10-11; dev_mcp.txt modified 2026-10-21; guide_pages.txt; blog_release.txt). Type: product_docs. Depth: full_text. These are the product's own claims; nothing here was tested first-hand by me.
 
 Fields and features that exist per page (Page Properties):
 
