@@ -80,7 +80,7 @@ Checked 2026-12-16 against Anthropic's documentation and announcements, the two 
   - There is a second kind: "cloud scheduled tasks in claude.ai chat and Claude Cowork are generally available" on Enterprise plans with the unified experience turned on (same page). Whether that applies to Team is not stated on this page.
   - Schedule is not the only trigger: "API: trigger on demand by sending an HTTP POST to the task's own endpoint with a bearer token" and "GitHub: run automatically in response to repository events". So "at most hourly" bounds the cron trigger, not how fast a task can react: an event source (for example n8n, the proposal's Priority 2) can POST to the task's endpoint. Per-account caps apply.
   - Cowork and chat scheduled tasks. Source: "Schedule recurring tasks", https://claude.com/docs/cowork/scheduled-tasks.md (opened 2026-12-16). "Scheduled tasks are available on all paid plans (Pro, Max, Ultra, Team, and Enterprise)." Frequency options: "hourly, daily, weekly, on weekdays, or manually". Tasks that stay on the person's computer include "ones that run more than once an hour", so sub-hourly schedules exist, but only while that computer is on.
-  - First hand (scheduled-task tool text in this session, 2026-12-16): "Minimum interval is normally hourly (some projects allow shorter)".
+  - First hand (the scheduled-task tool's own description, read in a cloud session on 2026-12-16): "Minimum interval is normally hourly (some projects allow shorter)".
 
 ### C8. Internal systems: connectors come from Anthropic's cloud; works from Desktop (local MCP), Claude Code, or self-hosted cloud environments (beta) - CONFIRMED (for the parts opened)
 

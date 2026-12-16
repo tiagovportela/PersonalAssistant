@@ -67,7 +67,7 @@ Source: "Balancing AI tensions", https://dora.dev/insights/balancing-ai-tensions
 ### OpenAI
 
 **O1. OpenAI: value is useful work per unit of cost, with the bar set before testing.**
-Source: "How to manage AI investments in the agentic era", https://openai.com/index/managing-ai-investments-in-agentic-era/ , page times 2026-11-19 and 2026-12-09. lab_guidance, full_text.
+Source: "How to manage AI investments in the agentic era", https://openai.com/index/managing-ai-investments-in-agentic-era/ , dated 2026-07-14 on the page (the other dates the fetch recorded, 2026-12-09 and 2026-11-19, belong to related posts listed under "Keep reading"; corrected after the final check). lab_guidance, full_text.
 - "define 'good enough' before testing. Then measure the full cost of reaching that standard: model and tool usage, attempts, completion rate, latency, and human review."
 - "For priority workflows, track cost per accepted outcome."
 - "token price alone does not show whether AI is creating value."
@@ -96,12 +96,12 @@ Source: "Evaluation best practices", https://developers.openai.com/api/docs/guid
 - "Vibe-based evals: Using 'it seems like it's working' as an evaluation strategy, or waiting until you ship before implementing any evals."
 
 **O6. OpenAI's internal data agent is guarded by a fixed question set.**
-Source: "Inside OpenAI's in-house data agent", corpus/dataagent.txt (openai.com; page time shown 2026-11-19, which may be a modification date). lab_internal_practice, full_text.
+Source: "Inside OpenAI's in-house data agent", corpus/dataagent.txt (openai.com; dated 2026-01-29 on the page; the 2026-11-19 time the fetch recorded belongs to a related post). lab_internal_practice, full_text.
 - "Its Evals are built on curated sets of question-answer pairs."
 - "Without a tight feedback loop, regressions are inevitable and invisible."
 
 **O7. OpenAI's Codex team reports throughput and checks its knowledge base mechanically.**
-Source: "Harness engineering", corpus/harness.txt (openai.com; page time shown 2026-11-19, which may be a modification date). lab_internal_practice, full_text.
+Source: "Harness engineering", corpus/harness.txt (openai.com; dated 2026-02-11 on the page; the 2026-11-19 time the fetch recorded belongs to a related post). lab_internal_practice, full_text.
 - Only outcome figure: "an average throughput of 3.5 PRs per engineer per day". No quality or accuracy figure is given.
 - "Dedicated linters and CI jobs validate that the knowledge base is up to date, cross-linked, and structured correctly."
 
@@ -296,7 +296,7 @@ It overreaches in two forms:
 - **OpenAI Academy "Measuring impact and ROI"** (baseline before rollout, survey after 60 to 90 days). Search snippet only; host not tried.
 - **What the Claude Team admin console reports for non-code use** (active seats, connector use). Only the Claude Code analytics page was opened.
 - **Whether Wiki.js 3 logs searches or failed searches.** Its metrics page says "Documentation coming soon".
-- **The publication dates of the two OpenAI engineering posts** (O6, O7). The fetched pages show 2026-11-19, which may be a modification date.
+- **The publication dates of the two OpenAI engineering posts** (O6, O7). Resolved after the final check: the pages print 2026-01-29 and 2026-02-11; the 2026-11-19 time the fetch recorded belongs to a related post.
 - **The Anthropic post on code review dated 2026-12-08.** Only the teaser line was read.
 - **Any lab guidance on a pilot's length, on sample size for a team of this size, or on evaluating proactive personal agents.** None found.
 - **EU employee-monitoring and data-protection rules for per-person usage tracking.** Not researched. Flagged because several cheap metrics above are per person.
